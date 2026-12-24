@@ -2812,13 +2812,14 @@ impl HashTable {
         let lo = ((h >> (32 - self.n)) & !3u32) as usize;
         let hi = lo + 4;
         let mut found: Option<usize> = None;
-        for i in lo..hi {
-            let pri = counter_priority(self.table[i].c[0]);
-            if self.table[i].checksum == checksum {
+        for (offset, slot) in self.table[lo..hi].iter_mut().enumerate() {
+            let i = lo + offset;
+            let pri = counter_priority(slot.c[0]);
+            if slot.checksum == checksum {
                 found = Some(i);
                 break;
             } else if pri == 0 {
-                self.table[i].checksum = checksum;
+                slot.checksum = checksum;
                 found = Some(i);
                 break;
             }
@@ -3246,9 +3247,9 @@ impl MatchModel {
             if (self.hash[0] >> 28) == 0 {
                 h = self.hash[1] >> (32 - self.n);
             }
-            for i in 0..4 {
-                if self.end[i] != 0 && last == ch.abs(self.end[i]) {
-                    self.end[i] = self.end[i].wrapping_add(1);
+            for end in self.end.iter_mut() {
+                if *end != 0 && last == ch.abs(*end) {
+                    *end = end.wrapping_add(1);
                 }
             }
             for i in 0..4 {

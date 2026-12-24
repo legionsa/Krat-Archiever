@@ -1,10 +1,17 @@
+#[cfg(target_os = "macos")]
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
+
+use std::path::Path;
 
 use serde::Serialize;
 
+#[cfg(target_os = "macos")]
 pub const WORKFLOW_ZIP: &str = "Compress with Krat (.zip)";
+#[cfg(target_os = "macos")]
 pub const WORKFLOW_ZPAQ: &str = "Compress with Krat (.zpaq)";
+#[cfg(target_os = "macos")]
 const MARKER: &str = "krat-quick-action-v1";
 
 #[derive(Serialize)]
@@ -23,6 +30,7 @@ pub struct FinderStatus {
     pub detail: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
 fn xml_escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -30,10 +38,12 @@ fn xml_escape(value: &str) -> String {
         .replace('>', "&gt;")
 }
 
+#[cfg(target_os = "macos")]
 fn shell_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+#[cfg(target_os = "macos")]
 fn info_plist(service_name: &str, bundle_id: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -82,6 +92,7 @@ fn info_plist(service_name: &str, bundle_id: &str) -> String {
     )
 }
 
+#[cfg(target_os = "macos")]
 fn document_wflow(script: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -307,6 +318,7 @@ fn document_wflow(script: &str) -> String {
     )
 }
 
+#[cfg(target_os = "macos")]
 fn launcher_script(format: &str, fallback_exe: &Path) -> String {
     let fallback = shell_single_quote(&fallback_exe.to_string_lossy());
     format!(
@@ -324,6 +336,7 @@ exec "$KRAT" --compress {format} "$@""#,
     )
 }
 
+#[cfg(target_os = "macos")]
 fn services_dir() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -339,6 +352,7 @@ fn services_dir() -> Result<PathBuf, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn write_workflow(
     dir: &Path,
     name: &str,
@@ -356,6 +370,7 @@ fn write_workflow(
     Ok(workflow)
 }
 
+#[cfg(target_os = "macos")]
 fn refresh_services() {
     #[cfg(target_os = "macos")]
     {
@@ -519,6 +534,7 @@ pub fn install(exe_fallback: &Path) -> Result<FinderActionsResult, String> {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn ensure_installed(exe_fallback: &Path) {
     #[cfg(target_os = "windows")]
     {
@@ -665,6 +681,7 @@ pub fn uninstall() -> Result<FinderActionsResult, String> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn workflow_templates_are_complete_and_escaped() {
         let plist = info_plist(WORKFLOW_ZIP, "dev.krat.archiver.quickaction.zip");

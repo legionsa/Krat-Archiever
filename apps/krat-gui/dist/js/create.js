@@ -28,6 +28,8 @@ import {
   updateProgressUI,
 } from "./progress.js";
 
+let analysisTimer = null;
+
 function presetAvailable(id) {
   const preset = PRESETS[id];
   return Boolean(preset) && !(preset.format === "zpaq" && !state.caps.zpaq);
@@ -73,12 +75,34 @@ export async function refreshResource() {
   }
 }
 
+function estimateFor(id) {
+  const report = state.create.analysis;
+  if (!report || !Array.isArray(report.estimates)) return null;
+  return report.estimates.find((est) => est.preset === id) || null;
+}
+
+function estimateLabel(id) {
+  const s = state.create;
+  if (s.mode === "update") return "";
+  const est = estimateFor(id);
+  if (!est) {
+    if (s.analysisLoading && s.items.length && id !== "legacy-kgb" && !(PRESETS[id] && PRESETS[id].format === "zpaq" && !state.caps.zpaq)) {
+      return "estimating…";
+    }
+    return "";
+  }
+  const total = Number(s.analysis.total_bytes) || 0;
+  const pct = total > 0 ? ` · ${Math.round((Number(est.estimated_bytes) / total) * 100)}%` : "";
+  return `≈ ${formatBytes(Number(est.estimated_bytes) || 0)}${pct}`;
+}
+
 function presetRowHtml(id) {
   const p = PRESETS[id];
   const s = state.create;
   const unavailable = p.format === "zpaq" && !state.caps.zpaq;
   const selected = s.preset === id;
   const badge = unavailable ? "Not in this build" : `${FORMAT_LABEL[p.format]} archive`;
+  const estimate = estimateLabel(id);
   return `<label class="preset-option${selected ? " selected" : ""}${unavailable ? " disabled" : ""}" data-preset-option="${id}">
     <input type="radio" name="create-preset" value="${id}" data-preset-radio="create"${selected ? " checked" : ""}${unavailable ? " disabled" : ""}>
     <span class="radio-mark" aria-hidden="true"></span>
@@ -86,8 +110,50 @@ function presetRowHtml(id) {
       <span class="preset-name">${esc(p.label)}</span>
       <span class="preset-tagline">${esc(p.tagline)}</span>
     </span>
-    <span class="preset-badge">${esc(badge)}</span>
+    <span class="preset-side">
+      <span class="preset-estimate" data-preset-estimate="${id}">${esc(estimate)}</span>
+      <span class="preset-badge">${esc(badge)}</span>
+    </span>
   </label>`;
+}
+
+const RAR_READONLY_HTML = `<div class="preset-option preset-readonly" aria-label="RAR archive extraction">
+  <span class="radio-mark radio-mark-lock" aria-hidden="true">R</span>
+  <span class="preset-main">
+    <span class="preset-name">RAR archive <span class="preset-readonly-tag">Extract only</span></span>
+    <span class="preset-tagline">Open existing .rar files (RAR 1.5–5.x methods, AES, volumes) via the independent rarchive decoder — creating RAR archives is not available.</span>
+  </span>
+  <span class="preset-side"><span class="preset-badge">Read only</span></span>
+</div>`;
+
+async function refreshAnalysis() {
+  const s = state.create;
+  const requestId = ++s.analysisRequest;
+  clearTimeout(analysisTimer);
+  if (s.mode === "update" || !s.items.length) {
+    s.analysis = null;
+    s.analysisLoading = false;
+    if (state.drawer.type === "create" && s.status === "idle") updateIdleDom();
+    return;
+  }
+  s.analysisLoading = true;
+  if (state.drawer.type === "create" && s.status === "idle") updateIdleDom();
+  analysisTimer = setTimeout(async () => {
+    try {
+      const report = await invoke("analyze_paths_cmd", {
+        paths: s.items.map((item) => item.path),
+        jobId: newJobId("estimate"),
+      });
+      if (requestId !== s.analysisRequest) return;
+      s.analysis = report;
+      s.analysisLoading = false;
+    } catch {
+      if (requestId !== s.analysisRequest) return;
+      s.analysis = null;
+      s.analysisLoading = false;
+    }
+    if (state.drawer.type === "create" && s.status === "idle") updateIdleDom();
+  }, 280);
 }
 
 function formHtml() {
@@ -110,7 +176,7 @@ function formHtml() {
       </div>`
     : `<fieldset class="preset-fieldset">
       <legend class="field-label">Preset</legend>
-      <div class="preset-list">${PRESET_ORDER.map(presetRowHtml).join("")}</div>
+      <div class="preset-list">${PRESET_ORDER.map(presetRowHtml).join("")}${RAR_READONLY_HTML}</div>
     </fieldset>`;
   const destBlock = update
     ? ""
@@ -204,6 +270,8 @@ function updateIdleDom() {
     const selected = id === s.preset;
     label.classList.toggle("selected", selected);
     if (input) input.checked = selected;
+    const estimateEl = label.querySelector(`[data-preset-estimate="${id}"]`);
+    if (estimateEl) estimateEl.textContent = estimateLabel(id);
   }
   let levelHint = "";
   if (p.format === "zip") levelHint = s.level === 0 ? "Stored (no compression)" : `Deflate level ${s.level}`;
@@ -243,7 +311,11 @@ function updateIdleDom() {
     } else if (s.batch && s.items.length > 1) {
       summary.innerHTML = `<span><strong>${s.items.length}</strong> separate ${FORMAT_LABEL[p.format]} archives</span><span><strong>${Math.round(res.compress_mb)} MB</strong> peak pack RAM</span><span><strong>${Math.round(res.extract_mb)} MB</strong> peak unpack RAM</span>`;
     } else {
-      summary.innerHTML = `<span><strong>${Math.round(res.compress_mb)} MB</strong> peak pack RAM</span><span><strong>${Math.round(res.extract_mb)} MB</strong> peak unpack RAM</span><span><strong>${s.items.length}</strong> source${s.items.length === 1 ? "" : "s"}</span>`;
+      const selectedEst = estimateFor(s.preset);
+      const estimateSpan = selectedEst && !s.batch
+        ? `<span><strong>≈ ${formatBytes(Number(selectedEst.estimated_bytes) || 0)}</strong> estimated output (${((Number(selectedEst.estimated_ratio) || 0) * 100).toFixed(1)}%)</span>`
+        : "";
+      summary.innerHTML = `${estimateSpan}<span><strong>${Math.round(res.compress_mb)} MB</strong> peak pack RAM</span><span><strong>${Math.round(res.extract_mb)} MB</strong> peak unpack RAM</span><span><strong>${s.items.length}</strong> source${s.items.length === 1 ? "" : "s"}</span>`;
     }
   }
   const start = $("#create-start");
@@ -372,8 +444,12 @@ export function prefillCreate({ items = [], preset = null, destination = null, a
   s.ramForecast = null;
   s.batch = false;
   state.createBatch = emptyBatch();
+  s.analysis = null;
+  s.analysisLoading = false;
+  s.analysisRequest += 1;
   app.openDrawer("create");
   refreshResource();
+  refreshAnalysis();
   if (autoStart) startCreate();
 }
 
@@ -416,6 +492,9 @@ export function prefillUpdate({ items = [] } = {}) {
   s.lastProgress = null;
   s.ramForecast = null;
   s.batch = false;
+  s.analysis = null;
+  s.analysisLoading = false;
+  s.analysisRequest += 1;
   state.createBatch = emptyBatch();
   app.openDrawer("create");
   refreshResource();
@@ -486,6 +565,7 @@ async function addItems(incoming) {
     s.error = null;
   }
   if (state.drawer.type === "create") renderDrawer();
+  refreshAnalysis();
 }
 
 export async function startCreate() {
@@ -876,6 +956,7 @@ export const actions = {
       s.error = null;
     }
     if (state.drawer.type === "create") renderDrawer();
+    refreshAnalysis();
   },
   "create-remove": (el) => {
     const s = state.create;
@@ -885,6 +966,7 @@ export const actions = {
     if (s.items.length <= 1) s.batch = false;
     if (!s.destUserEdited) s.destination = defaultDestination(s.items, PRESETS[s.preset].ext);
     if (state.drawer.type === "create") renderDrawer();
+    refreshAnalysis();
   },
   "create-pick-dest": async () => {
     const s = state.create;

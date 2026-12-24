@@ -46,9 +46,20 @@ Krat reads and writes everyday archives and extreme-compression tiers in one pla
 
 ---
 
+## Download
+
+| Platform | Package | Link |
+| :--- | :--- | :--- |
+| **macOS** (Apple Silicon + Intel) | Universal DMG | [Krat_0.2.0_universal.dmg](https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_universal.dmg) |
+| **Windows** (x64) | NSIS installer | [Krat_0.2.0_x64-setup.exe](https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_x64-setup.exe) |
+| **Linux** (x86_64) | AppImage | [Krat_0.2.0_amd64.AppImage](https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_amd64.AppImage) |
+| **Linux** (Debian/Ubuntu) | `.deb` package | [Krat_0.2.0_amd64.deb](https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_amd64.deb) |
+
+All packages and `SHA256SUMS` are built by the GitHub Actions release workflow on the `v0.2.0` tag: [all releases](https://github.com/legionsa/Krat-Archiever/releases) · [v0.2.0](https://github.com/legionsa/Krat-Archiever/releases/tag/v0.2.0). Builds are notarized for macOS when repository signing secrets are configured; otherwise the macOS DMG is unsigned and Gatekeeper requires right-click → Open.
+
 ## What's new in v0.2.0
 
-* **Add/update archives:** `krat a` / GUI Add to archive with ZIP raw-copy fast path, atomic 7z/KGB/ZPAQ rewrites and parallel ZIP creation.
+* **Add/update archives:** `krat a` / GUI Add to archive with ZIP raw-copy fast path, atomic 7z/KGB/ZPAQ rewrites and parallel ZIP creation. The preset picker shows an estimated output size and ratio for every preset from the analyzer, plus a clearly labelled read-only RAR extraction entry.
 * **Conflict policies:** overwrite, skip, auto-rename and GUI “Ask me” pre-flight checks; an explicit archive password field in Extract and Test drawers.
 * **Split volumes & benchmark:** `krat split --parts/--size`, transparent opening of any `.001`–`.999` part, and real round-trip-verified `krat bench`.
 * **Desktop workflow:** Preferences (default destination/preset/conflict policy, verify-first, shell integration toggle), Open Recent, persisted folder/sort/window state, extract-and-open, update mode, one-click recommended preset, Windows Explorer registry integration and default-installed shell actions.
