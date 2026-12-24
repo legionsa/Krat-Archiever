@@ -393,6 +393,7 @@ fn rar4_stored_archive(files: &[(&str, &[u8])]) -> Vec<u8> {
     out
 }
 
+#[cfg(unix)]
 fn rar4_typed_archive(entries: &[(&str, &[u8], u8, u32)]) -> Vec<u8> {
     let mut out = b"Rar!\x1a\x07\x00".to_vec();
     out.extend_from_slice(&rar4_block(0x73, 0, &[0u8; 6]));
