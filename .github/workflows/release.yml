@@ -191,7 +191,7 @@ jobs:
         run: npm ci
         working-directory: apps/krat-gui
       - name: Build Windows bundle
-        run: npm run build
+        run: npm run build -- --bundles nsis
         working-directory: apps/krat-gui
       - name: Collect installer
         shell: bash
@@ -242,7 +242,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2t64 || \
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2 || true
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2
       - name: Install Node
         uses: actions/setup-node@v4
         with:
@@ -253,7 +253,7 @@ jobs:
         run: npm ci
         working-directory: apps/krat-gui
       - name: Build Linux bundle
-        run: npm run build
+        run: npm run build -- --bundles deb,appimage
         working-directory: apps/krat-gui
       - name: Collect Linux packages
         run: |
