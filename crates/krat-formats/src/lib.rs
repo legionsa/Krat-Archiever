@@ -3,8 +3,8 @@
 pub mod kgb;
 pub mod preview;
 pub mod rar;
-pub mod split;
 pub mod sevenz;
+pub mod split;
 pub mod update;
 mod util;
 pub mod zip;
@@ -21,11 +21,11 @@ use krat_core::{
 pub use kgb::{KgbArchive, KgbLegacyArchive};
 pub use preview::{preview_entry, PreviewData};
 pub use rar::RarReader;
-pub use split::{
-    is_split, join_split, looks_like_split_part, open_split_archive, split_archive, split_parts_for,
-    SplitArchiveReader, SplitOptions,
-};
 pub use sevenz::SevenZReader;
+pub use split::{
+    is_split, join_split, looks_like_split_part, open_split_archive, split_archive,
+    split_parts_for, SplitArchiveReader, SplitOptions,
+};
 pub use update::{update_archive, UpdateOptions};
 pub use zip::ZipReader;
 #[cfg(feature = "zpaq")]
@@ -124,11 +124,28 @@ fn create_zpaq_dispatch(
     ))
 }
 
+pub(crate) fn sniff_with_hint(path: &Path, hint: Option<&Path>) -> Result<krat_core::Detection> {
+    match krat_core::sniff(path) {
+        Ok(detection) => Ok(detection),
+        Err(krat_core::KratError::UnsupportedFormat(_))
+            if hint.is_some_and(krat_core::looks_like_zpaq_name) =>
+        {
+            Ok(krat_core::Detection {
+                format: Format::Zpaq,
+                description: "ZPAQ archive (encrypted header or extension-detected)".into(),
+                kgb_flavor: None,
+            })
+        }
+        Err(err) => Err(err),
+    }
+}
+
 fn open_archive_source(
     path: &Path,
     options: OpenOptions,
+    hint: Option<&Path>,
 ) -> Result<Box<dyn ArchiveReader>> {
-    let detection = krat_core::sniff(path)?;
+    let detection = sniff_with_hint(path, hint)?;
     match detection.format {
         Format::Zip => Ok(Box::new(ZipReader::open(path, options)?)),
         Format::SevenZip => Ok(Box::new(SevenZReader::open(path, options)?)),
@@ -143,7 +160,9 @@ fn open_archive_source(
 
 pub fn open_archive(path: &Path, options: OpenOptions) -> Result<Box<dyn ArchiveReader>> {
     if split::split_parts_for(path).is_some() {
-        return split::open_split_archive(path, options, open_archive_source);
+        return split::open_split_archive(path, options, |temp, opts| {
+            open_archive_source(temp, opts, Some(path))
+        });
     }
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         if ext.len() >= 3 && ext.chars().all(|c| c.is_ascii_digit()) && ext != "001" {
@@ -153,7 +172,7 @@ pub fn open_archive(path: &Path, options: OpenOptions) -> Result<Box<dyn Archive
             )));
         }
     }
-    open_archive_source(path, options)
+    open_archive_source(path, options, Some(path))
 }
 
 pub fn open_with_password(path: &Path, password: Option<String>) -> Result<Box<dyn ArchiveReader>> {

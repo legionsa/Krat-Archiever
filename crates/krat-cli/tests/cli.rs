@@ -278,7 +278,10 @@ fn split_archive_parts_open_and_extract() {
         "-o",
         out.to_str().unwrap(),
     ]);
-    assert_eq!(fs::read_to_string(out.join("payload.txt")).unwrap(), content);
+    assert_eq!(
+        fs::read_to_string(out.join("payload.txt")).unwrap(),
+        content
+    );
 
     if let Some(second) = part_list.get(1) {
         let second = second["path"].as_str().unwrap();
@@ -288,11 +291,17 @@ fn split_archive_parts_open_and_extract() {
     }
     if part_list.len() > 2 {
         fs::remove_file(part_list[2]["path"].as_str().unwrap()).unwrap();
-        let output = krat().args(["t", first.to_str().unwrap()]).output().unwrap();
+        let output = krat()
+            .args(["t", first.to_str().unwrap()])
+            .output()
+            .unwrap();
         assert!(!output.status.success());
     } else {
         fs::remove_file(&first).unwrap();
-        let output = krat().args(["t", first.to_str().unwrap()]).output().unwrap();
+        let output = krat()
+            .args(["t", first.to_str().unwrap()])
+            .output()
+            .unwrap();
         assert!(!output.status.success());
     }
     let _ = fs::remove_dir_all(&tmp);
@@ -321,12 +330,7 @@ fn split_size_accepts_human_units_and_remove_flag() {
     assert_eq!(fs::metadata(tmp.join("chunk.001")).unwrap().len(), 1024);
     assert_eq!(fs::metadata(tmp.join("chunk.005")).unwrap().len(), 904);
     let out = krat()
-        .args([
-            "split",
-            source.to_str().unwrap(),
-            "--parts",
-            "3",
-        ])
+        .args(["split", source.to_str().unwrap(), "--parts", "3"])
         .output()
         .unwrap();
     assert!(!out.status.success());
@@ -339,7 +343,7 @@ fn bench_builtin_corpus_verifies_roundtrips() {
     let rows = rows.as_array().unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {
-        assert_eq!(row["verified"].as_bool().unwrap(), true, "{row}");
+        assert!(row["verified"].as_bool().unwrap(), "{row}");
         assert!(row["input_bytes"].as_u64().unwrap() > 50_000);
         assert!(row["archive_bytes"].as_u64().unwrap() > 0);
         assert!(row["archive_bytes"].as_u64().unwrap() < row["input_bytes"].as_u64().unwrap());

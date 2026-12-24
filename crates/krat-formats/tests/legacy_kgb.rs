@@ -219,10 +219,7 @@ fn kgb2_encrypted_legacy_asks_for_password() {
     assert!(info.encrypted);
     assert!(info.entries[0].supported);
     let err = test_archive(&archive, None, &ProgressSink::none(), &CancelToken::new()).unwrap_err();
-    assert!(
-        matches!(err, KratError::PasswordRequired),
-        "got {err:?}"
-    );
+    assert!(matches!(err, KratError::PasswordRequired), "got {err:?}");
     let _ = fs::remove_dir_all(&tmp);
 }
 

@@ -63,16 +63,15 @@ Run as a normal user (installs to `~/.local/share`, no root required).
 
 ## Homebrew cask
 
-`packaging/homebrew/krat.rb` is a cask template referencing the universal DMG.
-It leaves the sha256 as a placeholder:
+`packaging/homebrew/krat.rb` references the universal DMG. For v0.1.0 it pins
+the checksum of `dist/Krat_0.1.0_universal.dmg`:
 
 ```
-sha256 "REPLACE_WITH_UNIVERSAL_DMG_SHA256"
+sha256 "6c7a6083057d87425da43e49811c7ac3591e3c66ed1d9f532f90c5bd6e991a8f"
 ```
 
-The maintainer must replace this token with the sha256 of the published
-`Krat_<version>_universal.dmg` after a universal build. The cask installs
-`Krat.app`; the `krat` CLI is not symlinked (see the cask caveats).
+The maintainer must update this sha256 after each new universal build. The cask
+installs `Krat.app`; the `krat` CLI is not symlinked (see the cask caveats).
 
 ## Updater (Tauri) — documented, not wired into production code
 

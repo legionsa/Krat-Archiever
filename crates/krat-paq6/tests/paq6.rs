@@ -148,7 +148,10 @@ fn bench_codec_speed() {
         for name in ["text.txt", "binary.bin"] {
             let path = format!("{BENCH_DIR}/{name}");
             if let Ok(data) = fs::read(&path) {
-                println!("=== {name} ({} MB) level {level} ===", data.len() / (1024 * 1024));
+                println!(
+                    "=== {name} ({} MB) level {level} ===",
+                    data.len() / (1024 * 1024)
+                );
                 bench_codec(&data, level);
             }
         }

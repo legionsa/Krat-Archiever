@@ -369,14 +369,116 @@ fn refresh_services() {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn windows_registry_keys() -> [&'static str; 4] {
+    [
+        r"HKCU\Software\Classes\*\shell\KratZip",
+        r"HKCU\Software\Classes\*\shell\KratZpaq",
+        r"HKCU\Software\Classes\Directory\shell\KratZip",
+        r"HKCU\Software\Classes\Directory\shell\KratZpaq",
+    ]
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_registry_add_commands(exe: &Path) -> Vec<Vec<String>> {
+    let exe_text = exe.to_string_lossy();
+    let icon = format!("\"{}\",0", exe_text);
+    let entries = [
+        ("*", "KratZip", "Compress with Krat (.zip)", "zip"),
+        ("*", "KratZpaq", "Compress with Krat (.zpaq)", "zpaq"),
+        ("Directory", "KratZip", "Compress with Krat (.zip)", "zip"),
+        (
+            "Directory",
+            "KratZpaq",
+            "Compress with Krat (.zpaq)",
+            "zpaq",
+        ),
+    ];
+    let mut commands = Vec::new();
+    for (scope, verb, label, format) in entries {
+        let key = format!(r"HKCU\Software\Classes\{scope}\shell\{verb}");
+        let command = format!("\"{}\" --compress {} \"%1\"", exe_text, format);
+        commands.push(vec![
+            "add".into(),
+            key.clone(),
+            "/ve".into(),
+            "/d".into(),
+            label.into(),
+            "/f".into(),
+        ]);
+        commands.push(vec![
+            "add".into(),
+            key.clone(),
+            "/v".into(),
+            "Icon".into(),
+            "/d".into(),
+            icon.clone(),
+            "/f".into(),
+        ]);
+        commands.push(vec![
+            "add".into(),
+            format!("{key}\\command"),
+            "/ve".into(),
+            "/d".into(),
+            command,
+            "/f".into(),
+        ]);
+    }
+    commands
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_registry_delete_commands() -> Vec<Vec<String>> {
+    windows_registry_keys()
+        .iter()
+        .map(|key| vec!["delete".into(), (*key).to_string(), "/f".into()])
+        .collect()
+}
+
+#[cfg(target_os = "windows")]
+fn run_reg(args: &[String]) -> Result<(), String> {
+    let output = std::process::Command::new("reg")
+        .args(args)
+        .output()
+        .map_err(|e| format!("could not run reg.exe: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "reg.exe {} failed: {}",
+            args.first().map(String::as_str).unwrap_or("?"),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn windows_registry_count() -> usize {
+    windows_registry_keys()
+        .iter()
+        .filter(|key| {
+            std::process::Command::new("reg")
+                .args(["query", key])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false)
+        })
+        .count()
+}
+
 pub fn install(exe_fallback: &Path) -> Result<FinderActionsResult, String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
-        let _ = exe_fallback;
+        let commands = windows_registry_add_commands(exe_fallback);
+        for args in &commands {
+            run_reg(args)?;
+        }
+        let keys = windows_registry_keys();
         return Ok(FinderActionsResult {
-            installed: false,
-            paths: Vec::new(),
-            message: "Finder Quick Actions are only available on macOS.".into(),
+            installed: true,
+            paths: keys.iter().map(|key| (*key).to_string()).collect(),
+            message: "Registered Explorer context menu entries: right-click a file or folder to compress with Krat (.zip or .zpaq).".into(),
         });
     }
     #[cfg(target_os = "macos")]
@@ -405,9 +507,24 @@ pub fn install(exe_fallback: &Path) -> Result<FinderActionsResult, String> {
             message: "Installed Finder Quick Actions: right-click a file or folder and look under Quick Actions (or Services).".into(),
         })
     }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = exe_fallback;
+        Ok(FinderActionsResult {
+            installed: false,
+            paths: Vec::new(),
+            message: "Finder Quick Actions and Explorer context menus are available on macOS and Windows only."
+                .into(),
+        })
+    }
 }
 
 pub fn ensure_installed(exe_fallback: &Path) {
+    #[cfg(target_os = "windows")]
+    {
+        // Registration is idempotent and keeps the command path current if the app moved.
+        let _ = install(exe_fallback);
+    }
     #[cfg(target_os = "macos")]
     {
         let Ok(dir) = services_dir() else {
@@ -433,19 +550,22 @@ pub fn ensure_installed(exe_fallback: &Path) {
             let _ = install(exe_fallback);
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = exe_fallback;
     }
 }
 
 pub fn status() -> FinderStatus {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
+        let count = windows_registry_count();
         return FinderStatus {
-            supported: false,
-            installed: false,
-            detail: Some("Finder Quick Actions are available on macOS only".into()),
+            supported: true,
+            installed: count == 4,
+            detail: Some(format!(
+                "{count}/4 Explorer context menu entries registered"
+            )),
         };
     }
     #[cfg(target_os = "macos")]
@@ -475,15 +595,41 @@ pub fn status() -> FinderStatus {
             detail: Some(format!("{count}/2 quick actions installed")),
         }
     }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        FinderStatus {
+            supported: false,
+            installed: false,
+            detail: Some(
+                "Quick Actions and Explorer context menus are available on macOS and Windows only"
+                    .into(),
+            ),
+        }
+    }
 }
 
 pub fn uninstall() -> Result<FinderActionsResult, String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
+        let commands = windows_registry_delete_commands();
+        let mut last_error = None;
+        for args in &commands {
+            if let Err(err) = run_reg(args) {
+                last_error = Some(err);
+            }
+        }
+        let status = status();
+        if status.installed {
+            return Err(last_error
+                .unwrap_or_else(|| "could not remove Explorer context menu entries".into()));
+        }
         return Ok(FinderActionsResult {
             installed: false,
-            paths: Vec::new(),
-            message: "Finder Quick Actions are only available on macOS.".into(),
+            paths: windows_registry_keys()
+                .iter()
+                .map(|key| (*key).to_string())
+                .collect(),
+            message: "Removed Explorer context menu entries.".into(),
         });
     }
     #[cfg(target_os = "macos")]
@@ -502,6 +648,15 @@ pub fn uninstall() -> Result<FinderActionsResult, String> {
             installed: false,
             paths: removed,
             message: "Removed Finder Quick Actions.".into(),
+        })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        Ok(FinderActionsResult {
+            installed: false,
+            paths: Vec::new(),
+            message: "Finder Quick Actions and Explorer context menus are available on macOS and Windows only."
+                .into(),
         })
     }
 }
@@ -530,5 +685,33 @@ mod tests {
         let zpaq = document_wflow(&launcher_script("zpaq", Path::new("/tmp/a&b/krat-gui")));
         assert!(zpaq.contains("--compress zpaq"));
         assert!(zpaq.contains("&amp;"));
+    }
+
+    #[test]
+    fn windows_registry_commands_cover_files_and_folders() {
+        let exe = Path::new(r"C:\Program Files\Krat\krat-gui.exe");
+        let commands = windows_registry_add_commands(exe);
+        assert_eq!(commands.len(), 12);
+        assert_eq!(windows_registry_keys().len(), 4);
+        assert_eq!(windows_registry_delete_commands().len(), 4);
+        let joined: Vec<String> = commands.iter().map(|args| args.join(" ")).collect();
+        assert!(joined
+            .iter()
+            .any(|line| line.contains(r"Software\Classes\*\shell\KratZip")
+                && line.contains("Compress with Krat (.zip)")));
+        assert!(joined
+            .iter()
+            .any(|line| line.contains(r"KratZpaq\command")
+                && line.contains("--compress zpaq \"%1\"")));
+        assert!(joined
+            .iter()
+            .any(|line| line.contains(r"Software\Classes\Directory\shell\KratZip")));
+        assert!(joined
+            .iter()
+            .any(|line| line.contains(r#""C:\Program Files\Krat\krat-gui.exe",0"#)));
+        let deletes = windows_registry_delete_commands();
+        assert!(deletes
+            .iter()
+            .all(|args| args[0] == "delete" && args[2] == "/f"));
     }
 }

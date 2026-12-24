@@ -423,7 +423,7 @@ impl Sink for RarSink {
                 }
                 other => other,
             })?;
-            Ok(StagedFile::create(&target, true)?)
+            StagedFile::create(&target, true)
         })();
         match result {
             Ok(staged) => {

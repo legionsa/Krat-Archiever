@@ -114,17 +114,41 @@ pub fn detect_magic(head: &[u8]) -> Result<Detection> {
     )))
 }
 
+/// True when the path or its base name (after stripping a numeric `.001` split
+/// suffix) ends with `.zpaq`. ZPAQ JIDAC streams encrypt the signature and
+/// header when a key is used, so the extension is the only available hint for
+/// those archives; libzpaq still validates the stream after opening.
+pub fn looks_like_zpaq_name(path: &Path) -> bool {
+    let mut candidate = path.to_path_buf();
+    if let Some(ext) = candidate.extension().and_then(|e| e.to_str()) {
+        if ext.len() >= 3 && ext.chars().all(|c| c.is_ascii_digit()) {
+            candidate.set_extension("");
+        }
+    }
+    candidate
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zpaq"))
+}
+
 pub fn sniff(path: &Path) -> Result<Detection> {
     let head = read_magic(path)?;
-    detect_magic(&head).map_err(|e| match e {
-        KratError::UnsupportedFormat(msg) => {
+    match detect_magic(&head) {
+        Ok(detection) => Ok(detection),
+        Err(KratError::UnsupportedFormat(msg)) => {
+            if looks_like_zpaq_name(path) {
+                return Ok(Detection::new(
+                    Format::Zpaq,
+                    "ZPAQ archive (encrypted header or extension-detected)",
+                ));
+            }
             let hint = path
                 .extension()
                 .and_then(|x| x.to_str())
                 .map(|x| format!(" (file extension .{x} is not trusted on its own)"))
                 .unwrap_or_default();
-            KratError::UnsupportedFormat(format!("{msg}{hint}"))
+            Err(KratError::UnsupportedFormat(format!("{msg}{hint}")))
         }
-        other => other,
-    })
+        Err(other) => Err(other),
+    }
 }

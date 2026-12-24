@@ -69,9 +69,15 @@ enum Command {
         about = "Add or update entries in an existing archive"
     )]
     Update(UpdateArgs),
-    #[command(name="split", about="Split an archive into numbered parts (.001, .002, ...)")]
+    #[command(
+        name = "split",
+        about = "Split an archive into numbered parts (.001, .002, ...)"
+    )]
     Split(SplitArgs),
-    #[command(name="bench", about="Run built-in compression benchmarks and verify round trips")]
+    #[command(
+        name = "bench",
+        about = "Run built-in compression benchmarks and verify round trips"
+    )]
     Bench(bench::BenchArgs),
 }
 
@@ -232,9 +238,17 @@ struct SplitArgs {
     archive: PathBuf,
     #[arg(long, help = "Split into this many parts (>= 2)")]
     parts: Option<u32>,
-    #[arg(long, value_name = "SIZE", help = "Maximum bytes per part, e.g. 64MiB or 10M")]
+    #[arg(
+        long,
+        value_name = "SIZE",
+        help = "Maximum bytes per part, e.g. 64MiB or 10M"
+    )]
     size: Option<String>,
-    #[arg(long, value_name = "PATH", help = "Output file prefix (default: source path)")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Output file prefix (default: source path)"
+    )]
     output_base: Option<PathBuf>,
     #[arg(long, help = "Remove the original file after all parts are written")]
     remove: bool,
@@ -873,10 +887,12 @@ fn run() -> i32 {
                     return 1;
                 }
             }
-            let mut options = UpdateOptions::default();
-            options.level = args.level;
-            options.preset = args.preset.map(|p| p.into_preset());
-            options.password = password;
+            let options = UpdateOptions {
+                level: args.level,
+                preset: args.preset.map(|p| p.into_preset()),
+                password,
+                ..UpdateOptions::default()
+            };
             let progress = CliProgress::new(!cli.quiet && !cli.json);
             let result = update_archive(
                 &args.archive,

@@ -1,6 +1,58 @@
-/target
-**/node_modules
-.DS_Store
-*.log
+# Rust build output
+/target/
+**/target/
+Cargo.lock.bak
+
+# Generated installers and staged bundles
+/dist/
+*.dmg
+*.msi
+*.exe
+*.AppImage
+*.deb
+*.rpm
+
+# Frontend dependencies and build output
+**/node_modules/
+apps/krat-gui/dist/*.map
+apps/krat-gui/src-tauri/gen/
+
+# Fuzzing artifacts and corpora
+fuzz/target/
+fuzz/artifacts/
+fuzz/corpus/
+**/*.profraw
+**/*.profdata
+
+# Local QA artifacts and logs
 apps/krat-gui/shot-*.png
-apps/krat-gui/src-tauri/gen
+*.log
+/tmp/
+/krat-*.tmp
+
+# Signing credentials and secrets
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.cer
+*.crt
+*.mobileprovision
+.env
+.env.*
+!.env.example
+*updater*.key
+*updater*.json
+
+# macOS / editor / agent cruft
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
+/.kilo/

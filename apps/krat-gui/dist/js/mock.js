@@ -705,7 +705,8 @@ function mockDiagnose(args) {
 
 export async function mockInvoke(cmd, args = {}) {
   if (cmd === "get_capabilities") {
-    return { version: "0.1.0", zpaq: true, platform: "web-preview", arch: "demo" };
+    const platform = new URLSearchParams(window.location.search).get("platform") || "web-preview";
+    return { version: "0.1.0", zpaq: true, platform, arch: "demo" };
   }
   if (cmd === "read_directory") return mockReadDirectory(args.path);
   if (cmd === "pick_files") {
@@ -728,19 +729,20 @@ export async function mockInvoke(cmd, args = {}) {
       message: "Preview: the desktop app would install both Finder Quick Actions for right-click compression.",
     };
   }
-  if (cmd === "finder_actions_status") {
+  if (cmd === "finder_actions_status" || cmd === "set_finder_actions") {
+    if (cmd === "set_finder_actions") mockFinderInstalled = Boolean(args.enabled);
+    const platform = new URLSearchParams(window.location.search).get("platform") || "web-preview";
+    const isWindows = platform === "windows";
     return {
-      supported: true,
+      supported: platform !== "linux",
       installed: mockFinderInstalled,
-      detail: mockFinderInstalled ? "Both Finder Quick Actions are installed." : "Finder Quick Actions are not installed.",
-    };
-  }
-  if (cmd === "set_finder_actions") {
-    mockFinderInstalled = Boolean(args.enabled);
-    return {
-      supported: true,
-      installed: mockFinderInstalled,
-      detail: mockFinderInstalled ? "Both Finder Quick Actions are installed." : "Finder Quick Actions were removed.",
+      detail: isWindows
+        ? mockFinderInstalled
+          ? "4/4 Explorer context menu entries registered"
+          : "0/4 Explorer context menu entries registered"
+        : mockFinderInstalled
+          ? "Both Finder Quick Actions are installed."
+          : "Finder Quick Actions are not installed.",
     };
   }
   if (cmd === "load_ui_state") return mockLoadUiState();

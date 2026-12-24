@@ -85,7 +85,7 @@ app.closeDrawer = ({ silent = false } = {}) => {
 };
 
 function finderSupported() {
-  return state.caps.platform !== "windows" && state.caps.platform !== "linux";
+  return state.caps.platform !== "linux";
 }
 
 let uiSaveTimer = null;
@@ -775,6 +775,8 @@ function bindEvents() {
     else if (t.id === "create-password") create.setPassword(t.value);
     else if (t.id === "extract-dest") archive.setExtractDest(t.value);
     else if (t.id === "extract-rename") archive.setRenameTo(t.value);
+    else if (t.id === "extract-password") archive.setExtractPassword(t.value);
+    else if (t.id === "test-password") archive.setTestPassword(t.value);
   });
 
   document.addEventListener("focusout", (event) => {
@@ -1034,10 +1036,14 @@ async function init() {
         state.finderStatus = await finderActionsStatus();
       }
     } catch (err) {
-      console.warn("Krat: could not sync Finder Quick Actions", err);
+      console.warn("Krat: could not sync shell integration", err);
     }
   } else {
-    state.finderStatus = { supported: false, installed: false, detail: "Finder Quick Actions are available on macOS only." };
+    state.finderStatus = {
+      supported: false,
+      installed: false,
+      detail: "Finder Quick Actions and Explorer context menu registration are available on macOS and Windows only.",
+    };
   }
   const request = await takePendingRequest();
   if (request) await handleOpenRequest(request);

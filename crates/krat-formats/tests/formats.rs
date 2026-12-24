@@ -6,8 +6,8 @@ use krat_core::{
     Preset, ProgressSink,
 };
 use krat_formats::{
-    create_archive, extract_archive, list_archive, open_archive, open_with_password, test_archive,
-    update_archive, UpdateOptions,
+    create_archive, extract_archive, list_archive, open_archive, open_with_password, split_archive,
+    test_archive, update_archive, SplitOptions, UpdateOptions,
 };
 
 use zip::write::SimpleFileOptions;
@@ -605,6 +605,78 @@ fn zpaq_roundtrip() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+#[cfg(feature = "zpaq")]
+#[test]
+fn zpaq_encrypted_roundtrip_and_split_extract() {
+    let tmp = temp_dir("zpaq-enc");
+    let src = tmp.join("vault");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("secret.txt"),
+        b"zpaq classified payload\n".repeat(80),
+    )
+    .unwrap();
+    let archive = tmp.join("vault.zpaq");
+    let mut options = options_for(&src, &archive, Format::Zpaq, 1);
+    options.password = Some("zpaq-pass".into());
+    create_archive(&options, &ProgressSink::none(), &CancelToken::new()).unwrap();
+
+    // The signature is encrypted too; `.zpaq` name detection routes to libzpaq
+    // and missing/wrong passwords map to clean errors.
+    let err = list_archive(&archive, None).unwrap_err();
+    assert!(matches!(err, KratError::PasswordRequired), "got {err:?}");
+    let err = list_archive(&archive, Some("bad".into())).unwrap_err();
+    assert!(
+        matches!(err, KratError::WrongPassword | KratError::InvalidArchive(_)),
+        "got {err:?}"
+    );
+    let info = list_archive(&archive, Some("zpaq-pass".into())).unwrap();
+    assert!(info.encrypted);
+    assert!(info.entries.iter().any(|e| e.path == "vault/secret.txt"));
+
+    let out = tmp.join("out");
+    extract_archive(
+        &archive,
+        Some("zpaq-pass".into()),
+        &ExtractOptions::new(&out),
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(out.join("vault/secret.txt")).unwrap(),
+        b"zpaq classified payload\n".repeat(80)
+    );
+
+    // Split parts of an encrypted ZPAQ archive open through `.001` with the key.
+    let parts = split_archive(
+        &archive,
+        &SplitOptions {
+            parts: Some(2),
+            ..SplitOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(parts.len(), 2);
+    let first = &parts[0];
+    let split_info = list_archive(first, Some("zpaq-pass".into())).unwrap();
+    assert!(split_info.format_label.contains("split"));
+    let split_out = tmp.join("split-out");
+    extract_archive(
+        first,
+        Some("zpaq-pass".into()),
+        &ExtractOptions::new(&split_out),
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(split_out.join("vault/secret.txt")).unwrap(),
+        b"zpaq classified payload\n".repeat(80)
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn open_with_password_convenience() {
     let tmp = temp_dir("open");
@@ -726,7 +798,7 @@ fn extract_conflict_skip_rename_overwrite_zip() {
     // Rename: existing file kept, new one written as dup (1).txt.
     let mut ex = ExtractOptions::new(&dest);
     ex.conflict = ConflictPolicy::Rename;
-    let rep = extract_archive(
+    extract_archive(
         &archive,
         None,
         &ex,
@@ -740,7 +812,7 @@ fn extract_conflict_skip_rename_overwrite_zip() {
     // Overwrite: existing file replaced.
     let mut ex = ExtractOptions::new(&dest);
     ex.conflict = ConflictPolicy::Overwrite;
-    let rep = extract_archive(
+    extract_archive(
         &archive,
         None,
         &ex,
@@ -782,8 +854,10 @@ fn update_zip_add_replace_and_preserves_old() {
     fs::write(add.join("new.txt"), b"new\n").unwrap();
     fs::write(add.join("replace.txt"), b"v2\n").unwrap();
 
-    let mut opts = UpdateOptions::default();
-    opts.level = Some(1);
+    let opts = UpdateOptions {
+        level: Some(1),
+        ..UpdateOptions::default()
+    };
     let report = update_archive(
         &archive,
         &[add.join("new.txt"), add.join("replace.txt")],
@@ -797,7 +871,7 @@ fn update_zip_add_replace_and_preserves_old() {
 
     // Old keep.txt preserved, replace.txt replaced with v2, new.txt added.
     let dest = tmp.join("dest");
-    let mut ex = ExtractOptions::new(&dest);
+    let ex = ExtractOptions::new(&dest);
     let rep = extract_archive(
         &archive,
         None,
@@ -837,8 +911,10 @@ fn update_7z_rewrite_add_replace() {
     fs::write(add.join("new.txt"), b"new\n").unwrap();
     fs::write(add.join("keep.txt"), b"updated\n").unwrap();
 
-    let mut opts = UpdateOptions::default();
-    opts.level = Some(1);
+    let opts = UpdateOptions {
+        level: Some(1),
+        ..UpdateOptions::default()
+    };
     let report = update_archive(
         &archive,
         &[add.join("new.txt"), add.join("keep.txt")],
@@ -851,7 +927,7 @@ fn update_7z_rewrite_add_replace() {
     assert_eq!(report.format, Format::SevenZip);
 
     let dest = tmp.join("dest");
-    let mut ex = ExtractOptions::new(&dest);
+    let ex = ExtractOptions::new(&dest);
     let rep = extract_archive(
         &archive,
         None,
@@ -875,7 +951,7 @@ fn update_preserves_original_on_error() {
     let archive = tmp.join("a.zip");
     fs::write(&archive, b"PK\x03\x04 existing zip placeholder").unwrap();
 
-    let mut opts = UpdateOptions::default();
+    let opts = UpdateOptions::default();
     // nonexistent source -> error, original untouched.
     let err = update_archive(
         &archive,
@@ -895,7 +971,7 @@ fn update_rejects_rar_and_legacy_kgb() {
     let tmp = temp_dir("update-reject");
     let archive = tmp.join("a.rar");
     fs::write(&archive, b"Rar!\x1a\x07\x00").unwrap();
-    let mut opts = UpdateOptions::default();
+    let opts = UpdateOptions::default();
     let err = update_archive(
         &archive,
         &[tmp.join("x.txt")],

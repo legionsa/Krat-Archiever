@@ -37,8 +37,8 @@ Rust makes it practical to ship a single memory-safe, multi-format archiver that
 
 * **Native `.rar` creation.** The RAR algorithm is proprietary and RARLAB's UnRAR license forbids using its code to build an encoder.
 * **Guaranteed extreme ratios on high-entropy data.** Encrypted blobs, MP4, JPEG and existing ZIPs cannot be losslessly compressed to a fraction of their size.
-* **In-place editing of solid archives.** Solid KGB and ZPAQ streams cannot add, remove or update one file without re-compressing.
-* **KGB2 algorithms outside PAQ6 and stored, and AES-encrypted legacy archives.** KGB2 supports PAQ0 (stored) through PAQ7; Krat decodes PAQ0 and PAQ6 bit for bit and refuses the other algorithms and encrypted legacy archives with a clear reason. Krat writes its own versioned `.kgb` v1 container using a clean-room PAQ6-lineage codec.
+* **In-place editing of solid archives.** Solid KGB and ZPAQ streams cannot add, remove or update one file without re-compressing. Krat implements atomic add/update through a ZIP raw-copy fast path and extract+rewrite for 7z/KGB/ZPAQ (no in-place byte patching).
+* **KGB2 algorithms outside PAQ6 and stored.** KGB2 supports PAQ0 (stored) through PAQ7; Krat decodes PAQ0 and PAQ6 bit for bit, including KGB2 AES-256-ECB encrypted stored/PAQ6 payloads with checksum verification. PAQ1-5/7 and KGB1 `.kge` remain detected and refused with a clear reason. Krat writes its own versioned `.kgb` v1 container using a clean-room PAQ6-lineage codec.
 
 ---
 
@@ -49,7 +49,7 @@ Rust makes it practical to ship a single memory-safe, multi-format archiver that
 | **`.zip`** | Yes (ZIP64, split archives, WinZip AES, ZipCrypto) | Yes (Deflate levels 0..9, AES-256) | `zip` v9.10.1 | MIT; pinned >= 9.0.0 for the `RUSTSEC-2026-0548` fix |
 | **`.7z`** | Yes (LZMA, LZMA2, PPMd, BZip2, AES-256, solid blocks) | Yes (solid LZMA2, optional AES-256 with encrypted header) | `sevenz-rust2` v0.30.0 | Apache-2.0; verify in SBOM before release |
 | **`.rar`** | Yes (RAR 1.5 to 5.x, solid streams, AES-256, volumes) | **No** (proprietary) | `rarchive` v0.1.2 | MIT; pure Rust, no C++ UnRAR; misses RAR 7 dictionaries > 4 GB and custom RarVM programs |
-| **`.kgb`** | Yes (Krat KGB v1, legacy KGB 1.x, KGB2 PAQ6 and stored) | Yes (Krat KGB v1, `-m0`..`-m9`, optional XChaCha20-Poly1305) | Custom `krat-paq6` + legacy PAQ6 compatibility decoder | MIT OR Apache-2.0; KGB2 PAQ1-5/7 and encrypted legacy archives are detected and refused |
+| **`.kgb`** | Yes (Krat KGB v1, legacy KGB 1.x, KGB2 PAQ6/stored incl. AES-256 encrypted stored/PAQ6) | Yes (Krat KGB v1, `-m0`..`-m9`, optional XChaCha20-Poly1305) | Custom `krat-paq6` + legacy PAQ6/AES compatibility decoder | MIT OR Apache-2.0; KGB2 PAQ1-5/7 and KGB1 `.kge` are detected and refused |
 | **`.zpaq`** | Yes (with `zpaq` Cargo feature) | Yes (with `zpaq` feature) | `zpaq_rs` v1.0.4 wrapping `libzpaq` | Wrapper CC0-1.0; bundled `libzpaq` is public domain; optional C++ FFI isolated behind the feature flag |
 
 **Licensing boundary:** Krat does not depend on `unrar` / `unrar_sys`. RARLAB's C++ UnRAR source carries a non-OSI license that conflicts with GPL distribution and forbids reuse for an encoder. `rarchive` (pure Rust, MIT) avoids that entirely.
@@ -65,7 +65,7 @@ Rust makes it practical to ship a single memory-safe, multi-format archiver that
 * **Smart pre-flight inspector (`krat analyze`):** computes order-0 and order-1 conditional entropy, content-defined chunk dedup (gear rolling hash plus FNV chunk hashes), compressibility tier, per-preset size and peak RAM forecasts, recommended preset and warnings. Sampling budget defaults to 64 MB total and 8 MB per file. Completed.
 * **Safe extraction engine:** rejects absolute paths, `..`, drive prefixes, NUL bytes; refuses symlinks by default; enforces total and per-entry size caps, entry-count cap and expansion ratio cap; stages each file to a temp name and commits after CRC validation; cleans up on error or cancel. Completed.
 * **KGB codec and framing:** solid binary arithmetic coder with context mixing (order-0/1 direct tables, hashed order-2/3/4/6/8, word and sparse models, match model, two logistic mixers, SSE/APM). Level `-m0`..`-m9` share the classic PAQ6 memory scale (about 1.5 MB to 1.6 GB). KGB v1 header stores entries, sizes, CRC-32, mtimes, symlink targets and a truncated SHA-256 header hash. Optional chunked XChaCha20-Poly1305 encryption with Argon2id.
-* **Legacy KGB compatibility reader:** parses `KGB_arch -N` and KGB2 headers for listing and decodes KGB1 PAQ6 streams and KGB2 PAQ6 or stored streams bit for bit into staged files with progress and cancel. Validated against PAQ6 fixtures for `-m0` through `-m6` and synthetic KGB1/KGB2 containers. KGB2 PAQ1-5/7 and AES-encrypted legacy archives are listed and marked unsupported. Completed.
+* **Legacy KGB compatibility reader:** parses `KGB_arch -N` and KGB2 headers for listing and decodes KGB1 PAQ6 streams and KGB2 PAQ6 or stored streams bit for bit into staged files with progress and cancel. KGB2 AES-256-ECB encrypted stored/PAQ6 payloads decrypt to a private temp file and are verified against the header checksum before decoding; wrong or missing passwords map to clean errors. Validated against PAQ6 fixtures for `-m0` through `-m6`, AES NIST vectors and encrypted KGB2 stored/PAQ6 fixtures. KGB2 PAQ1-5/7 and KGB1 `.kge` are listed and marked unsupported. Completed (PAQ1-5/7 remain out of scope).
 * **Plain-language presets:** Compatible (`zip`), Balanced (`7z` LZMA2), Extreme (`zpaq`), Legacy KGB (`.kgb`). Completed.
 
 ### P1: Desktop GUI and Power Features (implemented)
@@ -81,7 +81,7 @@ Rust makes it practical to ship a single memory-safe, multi-format archiver that
 * Content-defined chunking preprocessor before compression (the analyzer already estimates dedup with CDC).
 * Cross-platform SFX stub generator.
 * Optional external `rar` CLI hook for user-supplied `.rar` creation.
-* KGB2 PAQ1 through PAQ5 and PAQ7 decoders, plus AES decryption for encrypted legacy archives.
+* KGB2 PAQ1 through PAQ5 and PAQ7 decoders, plus KGB1 `.kge` decryption.
 
 ---
 
@@ -147,7 +147,7 @@ Approximate memory forecasts: ZIP 24 MB pack / 8 MB unpack; 7z from the LZMA2 di
 | :--- | :--- | :--- |
 | 1 | Workspace scaffold, dependency pinning, core types, sniffing, security | Complete |
 | 2 | Unified reader/extractor across zip, 7z, rar; analyzer; CLI create/list/test/extract | Complete |
-| 3 | Clean-room KGB context-mixing codec, KGB v1 framing, encryption; legacy KGB1/KGB2 PAQ6 and stored compatibility reader; optional zpaq_rs | Complete (KGB2 PAQ1-5/7 and encrypted legacy archives remain unsupported) |
+| 3 | Clean-room KGB context-mixing codec, KGB v1 framing, encryption; legacy KGB1/KGB2 PAQ6 and stored compatibility reader with KGB2 AES-256 decryption; optional zpaq_rs | Complete (KGB2 PAQ1-5/7 and KGB1 `.kge` remain unsupported) |
 | 4 | Tauri 2 GUI with analyzer card, presets, progress, live RAM gauge, unsupported reporting | Complete |
 | 5 | Fuzzing, `cargo-deny` SBOM check, signed installers | Not started in this baseline |
 
@@ -155,7 +155,7 @@ Approximate memory forecasts: ZIP 24 MB pack / 8 MB unpack; 7z from the LZMA2 di
 
 ## 8. Success Metrics and Exit Criteria
 
-* **Round-trip integrity:** test corpus covers ZIP, 7z, KGB and ZPAQ round trips (including encryption and selection), RAR 4 stored extraction and legacy KGB1/KGB2 PAQ6 and stored decoding against fixtures; all pass in `cargo test`. Legacy PAQ6 decode is validated at `-m0` through `-m6` against fixtures generated by the original PAQ6 algorithm. KGB2 PAQ1-5/7 and encrypted legacy archives are detected and refused.
+* **Round-trip integrity:** test corpus covers ZIP, 7z, KGB and ZPAQ round trips (including encryption and selection), add/update atomic rewrites, split volumes with transparent `.001` open, conflict policies, benchmark round trips, RAR 4 stored extraction and legacy KGB1/KGB2 PAQ6 and stored decoding against fixtures including AES-encrypted stored/PAQ6; all pass in `cargo test`. Legacy PAQ6 decode is validated at `-m0` through `-m6` against fixtures generated by the original PAQ6 algorithm; codec hot-loop tuning is locked bit-exact by checksum tests. KGB2 PAQ1-5/7 and KGB1 `.kge` are detected and refused.
 * **Security:** unit and integration tests cover traversal rejection, bomb limits, wrong-password behavior and cleanup on cancel. 24-hour cargo-fuzz campaign is still to be scheduled.
 * **UX honesty:** Analyzer returns tier, estimated size and exact peak RAM forecasts for each preset; this is verified in `krat analyze` output and tests.
 * **Legal cleanliness:** no proprietary RAR encoder code; license matrix documented in README.
@@ -166,7 +166,7 @@ Approximate memory forecasts: ZIP 24 MB pack / 8 MB unpack; 7z from the LZMA2 di
 
 | Risk | Impact | Mitigation |
 | :--- | :--- | :--- |
-| **Legacy KGB2 algorithm coverage** | Users with PAQ1-5/7 or AES-encrypted KGB2 files cannot decode them yet | Listing still works and names the exact algorithm; extraction refuses with an actionable error. KGB1 and KGB2 PAQ6/stored archives decode bit for bit. |
+| **Legacy KGB2 algorithm coverage** | Users with PAQ1-5/7 or KGB1 `.kge` files cannot decode them yet | Listing still works and names the exact algorithm; extraction refuses with an actionable error. KGB1 and KGB2 PAQ6/stored archives, including AES-encrypted stored/PAQ6, decode bit for bit. |
 | **`rarchive` maturity and RAR 7 coverage** | Unsupported members (RAR 7 dictionaries over 4 GB, custom RarVM) | Unsupported member names are listed before decoding; extraction refuses them with an actionable error. Optional local `7z`/`unrar` fallback remains future work. |
 | **PAQ speed and symmetric RAM** | Slow compression, high extraction RAM | Estimator labels speed and RAM per preset; Legacy KGB is framed as compatibility/archival; ZPAQ or LZMA2 are recommended for routine work. |
 | **GPL contamination** | Forking GPL C++ would force GPL distribution | Clean-room Rust codec only; README documents the boundary. |

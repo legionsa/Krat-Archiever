@@ -67,7 +67,7 @@ ln -s /Applications "${STAGING}/Applications"
 
 if [[ "$NO_DMG" -eq 1 ]]; then
   echo "[build-universal] staged bundle at $APP_STAGE (no DMG requested)"
-  echo "APP_STAGE=$APP_STAGE" >> "$GITHUB_OUTPUT" 2>/dev/null || true
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "APP_STAGE=$APP_STAGE" >> "$GITHUB_OUTPUT"; fi
   exit 0
 fi
 
@@ -94,5 +94,5 @@ fi
 echo "[build-universal] DMG created: $DMG_OUT"
 DMG_SHA="$(shasum -a 256 "$DMG_OUT" | awk '{print $1}')"
 echo "sha256: $DMG_SHA"
-echo "DMG_PATH=$DMG_OUT" >> "$GITHUB_OUTPUT" 2>/dev/null || true
-echo "DMG_SHA256=$DMG_SHA" >> "$GITHUB_OUTPUT" 2>/dev/null || true
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "DMG_PATH=$DMG_OUT" >> "$GITHUB_OUTPUT"; fi
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "DMG_SHA256=$DMG_SHA" >> "$GITHUB_OUTPUT"; fi

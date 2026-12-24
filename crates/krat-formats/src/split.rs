@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions as FsOpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -209,7 +210,15 @@ pub fn split_archive(source: &Path, options: &SplitOptions) -> Result<Vec<PathBu
     Ok(created)
 }
 
-fn unique_join_temp_path() -> Result<PathBuf> {
+fn split_base_extension(path: &Path) -> Option<std::ffi::OsString> {
+    let mut base = path.to_path_buf();
+    if numeric_extension(&base).is_some() {
+        base.set_extension("");
+    }
+    base.extension().map(OsStr::to_os_string)
+}
+
+fn unique_join_temp_path(extension: Option<&OsStr>) -> Result<PathBuf> {
     let dir = std::env::temp_dir();
     fs::create_dir_all(&dir)?;
     let stamp = SystemTime::now()
@@ -217,14 +226,25 @@ fn unique_join_temp_path() -> Result<PathBuf> {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     for attempt in 0..1000u64 {
-        let path = dir.join(format!(
-            "krat-split-{}-{}-{}-{}",
-            std::process::id(),
-            stamp,
-            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed),
-            attempt
-        ));
-        match FsOpenOptions::new().write(true).create_new(true).open(&path) {
+        let mut os = dir
+            .join(format!(
+                "krat-split-{}-{}-{}-{}",
+                std::process::id(),
+                stamp,
+                TEMP_COUNTER.fetch_add(1, Ordering::Relaxed),
+                attempt
+            ))
+            .into_os_string();
+        if let Some(ext) = extension {
+            os.push(".");
+            os.push(ext);
+        }
+        let path = PathBuf::from(os);
+        match FsOpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
             Ok(file) => {
                 drop(file);
                 return Ok(path);
@@ -239,11 +259,14 @@ fn unique_join_temp_path() -> Result<PathBuf> {
     )))
 }
 
-pub fn join_split_parts(parts: &[PathBuf]) -> Result<(PathBuf, u64)> {
+fn join_split_parts_with_extension(
+    parts: &[PathBuf],
+    extension: Option<&OsStr>,
+) -> Result<(PathBuf, u64)> {
     if parts.is_empty() {
         return Err(KratError::Other("no split parts supplied".into()));
     }
-    let temp = unique_join_temp_path()?;
+    let temp = unique_join_temp_path(extension)?;
     let result: Result<u64> = (|| {
         let mut writer = BufWriter::with_capacity(BUF, File::create(&temp)?);
         let mut total = 0u64;
@@ -264,6 +287,10 @@ pub fn join_split_parts(parts: &[PathBuf]) -> Result<(PathBuf, u64)> {
     }
 }
 
+pub fn join_split_parts(parts: &[PathBuf]) -> Result<(PathBuf, u64)> {
+    join_split_parts_with_extension(parts, None)
+}
+
 pub fn join_split(path: &Path) -> Result<(PathBuf, u64)> {
     let parts = split_parts_for(path).ok_or_else(|| {
         KratError::Other(format!(
@@ -271,7 +298,8 @@ pub fn join_split(path: &Path) -> Result<(PathBuf, u64)> {
             path.display()
         ))
     })?;
-    join_split_parts(&parts)
+    let extension = split_base_extension(path);
+    join_split_parts_with_extension(&parts, extension.as_deref())
 }
 
 pub struct SplitArchiveReader {
@@ -319,7 +347,8 @@ where
             path.display()
         ))
     })?;
-    let (temp, joined_size) = join_split_parts(&parts)?;
+    let extension = split_base_extension(path);
+    let (temp, joined_size) = join_split_parts_with_extension(&parts, extension.as_deref())?;
     let inner = match opener(&temp, options) {
         Ok(reader) => reader,
         Err(err) => {

@@ -136,7 +136,11 @@ fn build_corpus(root: &Path) -> Result<Vec<PathBuf>, String> {
             "{i},{},{},{}\n",
             i % 17,
             (i * i) % 101,
-            if i % 5 == 0 { "repeat-repeat-repeat" } else { "value" }
+            if i % 5 == 0 {
+                "repeat-repeat-repeat"
+            } else {
+                "value"
+            }
         ));
     }
     fs::write(corpus.join("mixed.csv"), mixed.as_bytes()).map_err(|e| e.to_string())?;
@@ -206,8 +210,7 @@ fn run_one(
 
     let extract_options = ExtractOptions::new(out_dir.clone());
     let start = Instant::now();
-    extract_archive(&archive, None, &extract_options, &sink, &cancel)
-        .map_err(|e| e.to_string())?;
+    extract_archive(&archive, None, &extract_options, &sink, &cancel).map_err(|e| e.to_string())?;
     let decompress_ms = start.elapsed().as_millis() as u64;
 
     let mut verified = !collection.entries.is_empty();
@@ -306,7 +309,10 @@ pub fn run(args: &BenchArgs, json: bool) -> i32 {
     if json {
         println!("{}", serde_json::to_string_pretty(&rows).unwrap());
     } else {
-        println!("{:<6} {:>5} {:>10} {:>10} {:>8} {:>10} {:>10} {:>9}", "Format", "Level", "Input", "Archive", "Ratio", "Compress", "Decompress", "Verified");
+        println!(
+            "{:<6} {:>5} {:>10} {:>10} {:>8} {:>10} {:>10} {:>9}",
+            "Format", "Level", "Input", "Archive", "Ratio", "Compress", "Decompress", "Verified"
+        );
         for row in &rows {
             println!(
                 "{:<6} {:>5} {:>10} {:>10} {:>7.1}% {:>8}ms {:>8}ms {:>9}",
@@ -324,5 +330,9 @@ pub fn run(args: &BenchArgs, json: bool) -> i32 {
             }
         }
     }
-    if all_ok { 0 } else { 1 }
+    if all_ok {
+        0
+    } else {
+        1
+    }
 }

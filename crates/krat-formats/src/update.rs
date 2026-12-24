@@ -14,25 +14,13 @@ use crate::util::{check_destination, next_temp_counter};
 use crate::zip::unix_to_zip_datetime;
 
 /// Options for updating an existing archive in place.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct UpdateOptions {
     pub level: Option<u8>,
     pub preset: Option<krat_core::Preset>,
     pub password: Option<String>,
     pub allow_symlinks: bool,
     pub limits: SecurityLimits,
-}
-
-impl Default for UpdateOptions {
-    fn default() -> Self {
-        Self {
-            level: None,
-            preset: None,
-            password: None,
-            allow_symlinks: false,
-            limits: SecurityLimits::default(),
-        }
-    }
 }
 
 impl UpdateOptions {
@@ -339,7 +327,7 @@ fn update_rewrite(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        if new_roots.iter().any(|r| *r == name) {
+        if new_roots.contains(&name) {
             if entry.is_dir() {
                 let _ = fs::remove_dir_all(entry);
             } else {
@@ -371,9 +359,7 @@ fn update_rewrite(
         password: options.password.clone(),
     };
 
-    let report = match (|| -> Result<CreateReport> {
-        crate::create_archive(&create_options, progress, cancel)
-    })() {
+    let report = match crate::create_archive(&create_options, progress, cancel) {
         Err(err) => {
             let _ = fs::remove_file(&temp_archive);
             let _ = fs::remove_dir_all(&extract_dir);

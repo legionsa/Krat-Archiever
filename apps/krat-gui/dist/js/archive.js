@@ -527,6 +527,11 @@ function extractIdleHtml() {
       </select>
       <p class="field-hint">${esc((CONFLICT_POLICIES.find((item) => item.id === e.conflict) || CONFLICT_POLICIES[3]).hint)}</p>
     </div>
+    <div class="field-block">
+      <label class="field-label" for="extract-password">Archive password <span class="field-hint-inline">${info.encrypted ? "required" : "if needed"}</span></label>
+      <input id="extract-password" class="text-input" type="password" autocomplete="current-password" placeholder="${info.encrypted ? "Enter the archive password" : "Enter a password only if the archive is encrypted"}" value="${esc(a.password || "")}">
+      <p class="field-hint">${info.encrypted ? "This archive is encrypted. Enter its password before extracting, or Krat will prompt when it is needed." : "Leave empty unless this archive needs a password. Krat also prompts automatically if encryption is detected during extraction."}</p>
+    </div>
     <div class="field-block" data-extract-rename>
       <label class="field-label" for="extract-rename">Extract as <span class="field-hint-inline">one selected file</span></label>
       <input id="extract-rename" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="Keep original name" value="${esc(e.renameTo)}">
@@ -1084,6 +1089,11 @@ export function renderTestDrawer() {
         <span class="field-label">Archive</span>
         <div class="result-line result-dest">${esc(t.path)}</div>
         <div class="summary-line"><span><strong>${esc(a.info.format_label || FORMAT_LABEL[a.info.format] || a.info.format)}</strong></span><span><strong>${a.info.entries.filter((entry) => !entry.is_dir).length}</strong> files</span><span><strong>${esc(formatBytes(a.info.archive_size))}</strong> archive</span>${a.info.encrypted ? '<span class="tag tag-lock">encrypted</span>' : ""}</div>
+      </div>
+      <div class="field-block">
+        <label class="field-label" for="test-password">Archive password <span class="field-hint-inline">${a.info.encrypted ? "required" : "if needed"}</span></label>
+        <input id="test-password" class="text-input" type="password" autocomplete="current-password" placeholder="${a.info.encrypted ? "Enter the archive password" : "Enter a password only if the archive is encrypted"}" value="${esc(t.password || a.password || "")}">
+        <p class="field-hint">${a.info.encrypted ? "Enter the password before verifying so Krat can decrypt every entry." : "Leave empty unless this archive needs a password. Krat prompts if verification hits encryption."}</p>
       </div>`
     : "";
   if (t.status === "running") {
@@ -1488,6 +1498,15 @@ export function setConflict(value) {
 
 export function setVerifyFirst(value) {
   state.extract.verifyFirst = Boolean(value);
+}
+
+export function setExtractPassword(value) {
+  state.archive.password = value;
+}
+
+export function setTestPassword(value) {
+  state.test.password = value;
+  if (state.archive.path) state.archive.password = value;
 }
 
 export function setRenameTo(value) {

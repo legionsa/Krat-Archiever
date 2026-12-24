@@ -14,19 +14,34 @@ import {
 import { pickFolder, finderActionsStatus, setFinderActions } from "./bridge.js";
 
 function finderSupported() {
-  return state.caps.platform !== "windows" && state.caps.platform !== "linux";
+  return state.caps.platform !== "linux";
+}
+
+function isWindowsShell() {
+  return state.caps.platform === "windows";
+}
+
+function integrationName() {
+  return isWindowsShell() ? "Explorer context menu entries" : "Finder Quick Actions";
 }
 
 function finderStatusText() {
   const status = state.finderStatus || {};
   if (status.detail) return status.detail;
-  if (!finderSupported()) return "Finder Quick Actions are available on macOS only.";
+  if (!finderSupported()) return "Finder Quick Actions and Explorer context menu registration are available on macOS and Windows only.";
+  if (isWindowsShell()) {
+    return status.installed ? "Both Explorer context menu entries are registered." : "Explorer context menu entries are not registered yet.";
+  }
   return status.installed ? "Both Quick Actions are installed." : "Quick Actions are not installed yet.";
 }
 
 async function refreshFinderStatus() {
   if (!finderSupported()) {
-    state.finderStatus = { supported: false, installed: false, detail: "Finder Quick Actions are available on macOS only." };
+    state.finderStatus = {
+      supported: false,
+      installed: false,
+      detail: "Finder Quick Actions and Explorer context menu registration are available on macOS and Windows only.",
+    };
     return;
   }
   try {
@@ -50,13 +65,13 @@ function formHtml() {
   ).join("");
   const finderBlock = finderSupported()
     ? `<div class="field-block pref-finder-block">
-        <label class="check-row"><input type="checkbox" id="pref-finder"${p.finderActions ? " checked" : ""}> Install Finder Quick Actions</label>
-        <p class="field-hint">Adds “Compress with Krat (.zip)” and “Compress with Krat (.zpaq)” to the Finder right-click menu.</p>
+        <label class="check-row"><input type="checkbox" id="pref-finder"${p.finderActions ? " checked" : ""}> ${isWindowsShell() ? "Install Explorer context menu entries" : "Install Finder Quick Actions"}</label>
+        <p class="field-hint">${isWindowsShell() ? "Registers “Compress with Krat (.zip)” and “Compress with Krat (.zpaq)” in the Windows Explorer right-click menu for files and folders (HKCU, current user; no admin needed)." : "Adds “Compress with Krat (.zip)” and “Compress with Krat (.zpaq)” to the Finder right-click menu."}</p>
         <p class="field-hint" id="pref-finder-status" role="status">${esc(finderStatusText())}</p>
       </div>`
     : `<div class="field-block pref-finder-block">
-        <p class="field-label">Finder Quick Actions</p>
-        <p class="field-hint">Finder Quick Actions are available on macOS only. Use the CLI flags or Windows Explorer hooks on other platforms.</p>
+        <p class="field-label">Finder Quick Actions / Explorer context menu</p>
+        <p class="field-hint">Shell integration is built in for macOS and Windows. On Linux use the packaged desktop and Nautilus scripts.</p>
       </div>`;
   return `<div class="preferences-panel">
     <div class="field-block">
@@ -156,11 +171,11 @@ export const actions = {
         if (status) state.finderStatus = status;
         showToast(
           next.finderActions
-            ? "Preferences saved. Finder Quick Actions are installed."
-            : "Preferences saved. Finder Quick Actions were removed."
+            ? `Preferences saved. ${integrationName()} are installed.`
+            : `Preferences saved. ${integrationName()} were removed.`
         );
       } catch (err) {
-        showToast(`Preferences saved, but Finder Quick Actions could not be updated: ${errorMessage(err)}`);
+        showToast(`Preferences saved, but ${integrationName().toLowerCase()} could not be updated: ${errorMessage(err)}`);
       }
     } else {
       showToast("Preferences saved.");

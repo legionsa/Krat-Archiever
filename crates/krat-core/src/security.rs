@@ -113,9 +113,9 @@ fn rename_conflict_target(target: &Path) -> Result<PathBuf> {
     let parent = target.parent().ok_or_else(|| {
         KratError::UnsafePath(format!("{} has no parent directory", target.display()))
     })?;
-    let file_name = target.file_name().ok_or_else(|| {
-        KratError::UnsafePath(format!("{} has no file name", target.display()))
-    })?;
+    let file_name = target
+        .file_name()
+        .ok_or_else(|| KratError::UnsafePath(format!("{} has no file name", target.display())))?;
     let name = file_name.to_string_lossy().to_string();
     let (stem, ext) = match name.rfind('.') {
         Some(dot) if dot > 0 => (&name[..dot], &name[dot..]),

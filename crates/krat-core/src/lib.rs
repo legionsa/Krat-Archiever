@@ -22,5 +22,5 @@ pub use security::{
     create_symlink, prepare_output_path, resolve_conflict_target, sanitize_entry_path,
     validate_symlink_target, BombGuard, StagedFile,
 };
-pub use sniff::{detect_magic, read_magic, sniff, Detection, KgbFlavor};
+pub use sniff::{detect_magic, looks_like_zpaq_name, read_magic, sniff, Detection, KgbFlavor};
 pub use traits::{ArchiveReader, ArchiveWriter};

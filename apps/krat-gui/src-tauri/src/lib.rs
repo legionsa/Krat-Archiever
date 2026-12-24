@@ -1007,7 +1007,7 @@ async fn update_archive_cmd(
     let preset = if let Some(p) = request.preset.filter(|p| !p.is_empty()) {
         let pr = parse_preset(&p)?;
         if pr.format() != detection.format {
-            return Err(format!("preset format does not match archive format"));
+            return Err("preset format does not match archive format".to_string());
         }
         Some(pr)
     } else {
@@ -1195,10 +1195,20 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(state)
         .setup(|app| {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             {
                 let exe = std::env::current_exe().unwrap_or_default();
-                finder::ensure_installed(&exe);
+                let preferences = app
+                    .path()
+                    .app_config_dir()
+                    .ok()
+                    .map(|dir| load_ui_state_from(&dir.join("settings.json")).preferences)
+                    .unwrap_or_default();
+                if preferences.finder_actions {
+                    finder::ensure_installed(&exe);
+                } else {
+                    let _ = finder::uninstall();
+                }
             }
             let _ = app;
             Ok(())

@@ -678,8 +678,7 @@ impl<W: Write> CmEncoder<W> {
     pub fn finish(mut self) -> Result<W> {
         self.out.write_all(&self.low.to_be_bytes())?;
         self.out.flush()?;
-        self
-            .out
+        self.out
             .into_inner()
             .map_err(|e| KratError::Io(e.into_error()))
     }

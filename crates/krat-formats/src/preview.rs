@@ -2,8 +2,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use krat_core::{sniff, Format, KgbFlavor, KratError, Result};
 use crate::split;
+use krat_core::{Format, KgbFlavor, KratError, Result};
 use serde::Serialize;
 use sevenz_rust2::{ArchiveReader, EntryDecision, Password};
 
@@ -31,20 +31,21 @@ pub fn preview_entry(
     let max_bytes = max_bytes.clamp(1024, 256 * 1024);
     if split::split_parts_for(path).is_some() {
         let (tmp, _) = split::join_split(path)?;
-        let result = preview_entry_raw(&tmp, password, entry_name, max_bytes);
+        let result = preview_entry_raw(&tmp, Some(path), password, entry_name, max_bytes);
         let _ = std::fs::remove_file(&tmp);
         return result;
     }
-    preview_entry_raw(path, password, entry_name, max_bytes)
+    preview_entry_raw(path, None, password, entry_name, max_bytes)
 }
 
 fn preview_entry_raw(
     path: &Path,
+    hint: Option<&Path>,
     password: Option<&str>,
     entry_name: &str,
     max_bytes: usize,
 ) -> Result<PreviewData> {
-    let detection = sniff(path)?;
+    let detection = crate::sniff_with_hint(path, hint)?;
     match detection.format {
         Format::Zip => preview_zip(path, password, entry_name, max_bytes),
         Format::SevenZip => preview_7z(path, password, entry_name, max_bytes),

@@ -137,39 +137,63 @@ fn fuzz_smoke() {
             0 => {
                 // Valid ZIP magic with a random tail (usually unparsable).
                 let mut d = b"PK\x03\x04".to_vec();
-                d.extend({ let n = rng.below(256); rng.bytes(n) });
+                d.extend({
+                    let n = rng.below(256);
+                    rng.bytes(n)
+                });
                 d
             }
-            1 => { let n = rng.below(400); rng.bytes(n) }, // truncated / garbage
+            1 => {
+                let n = rng.below(400);
+                rng.bytes(n)
+            } // truncated / garbage
             2 => {
                 // Truncated 7z magic.
                 let mut d = b"7z\xbc\xaf\x27\x1c".to_vec();
-                d.extend({ let n = rng.below(128); rng.bytes(n) });
+                d.extend({
+                    let n = rng.below(128);
+                    rng.bytes(n)
+                });
                 d.truncate(rng.below(d.len() + 1));
                 d
             }
             3 => {
                 let mut d = b"Rar!\x1a\x07\x00".to_vec();
-                d.extend({ let n = rng.below(128); rng.bytes(n) });
+                d.extend({
+                    let n = rng.below(128);
+                    rng.bytes(n)
+                });
                 d
             }
             4 => {
                 let mut d = b"KRATKGB\x01".to_vec();
-                d.extend({ let n = rng.below(128); rng.bytes(n) });
+                d.extend({
+                    let n = rng.below(128);
+                    rng.bytes(n)
+                });
                 d
             }
             5 => {
                 let mut d = b"KGB2".to_vec();
-                d.extend({ let n = rng.below(128); rng.bytes(n) });
+                d.extend({
+                    let n = rng.below(128);
+                    rng.bytes(n)
+                });
                 d
             }
             6 => {
                 let mut d = b"KGB_arch -1 ".to_vec();
-                d.extend({ let n = rng.below(128); rng.bytes(n) });
+                d.extend({
+                    let n = rng.below(128);
+                    rng.bytes(n)
+                });
                 d
             }
             7 => valid_zip.clone(), // real stored ZIP, incl. traversal names
-            _ => { let n = rng.below(400); rng.bytes(n) }, // fully random
+            _ => {
+                let n = rng.below(400);
+                rng.bytes(n)
+            } // fully random
         };
 
         // Occasionally use a traversal-style filename inside the temp dir.
