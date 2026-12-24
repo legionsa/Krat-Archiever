@@ -53,8 +53,9 @@ provided, runs `notarize.sh` to produce the notarized DMG, deletes the
 temporary keychain in an `always()` step, and uploads only the notarized DMG.
 Required repository secrets: `APPLE_CERTIFICATE`,
 `APPLE_CERTIFICATE_PASSWORD`, plus either the API-key triple or Apple ID
-triple. No Developer ID identity exists on this host, so the locally built
-`dist/Krat_0.2.0_universal.dmg` remains ad-hoc signed and is not notarized.
+triple. No Developer ID identity is configured in this repository, so the published
+v0.2.0 DMG was built unsigned (ad-hoc signed, not notarized) by the workflow; once
+signing secrets are added, the same workflow signs, notarizes and staples the app and DMG.
 
 ## Windows — NSIS
 
@@ -78,8 +79,8 @@ Run as a normal user (installs to `~/.local/share`, no root required).
 
 ## Homebrew cask
 
-`packaging/homebrew/krat.rb` references the universal DMG. For v0.2.0 it pins
-the checksum of `dist/Krat_0.2.0_universal.dmg`:
+`packaging/homebrew/krat.rb` references the universal DMG. For v0.2.0 it pins the checksum of the published v0.2.0 release
+`Krat_0.2.0_universal.dmg`:
 
 ```
 sha256 "71f31a8f01bfafb705342264d12f52629a9c2fda1d982377a7fc917b013af285"
