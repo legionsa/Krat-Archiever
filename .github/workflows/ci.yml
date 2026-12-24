@@ -25,8 +25,15 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
+      ZPAQ_RS_CXX: ${{ matrix.os == 'windows-latest' && 'cl' || '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install Linux GUI build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf || \
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev patchelf
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
