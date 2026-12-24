@@ -1445,9 +1445,32 @@ mod tests {
 
     #[test]
     fn open_command_for_host() {
-        let (p, args) = open_command_for(Path::new("/tmp/x.txt"));
-        assert_eq!(p, "open");
-        assert_eq!(args, vec![std::ffi::OsString::from("/tmp/x.txt")]);
+        let path = Path::new("/tmp/x.txt");
+        let (program, args) = open_command_for(path);
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(program, "open");
+            assert_eq!(args, vec![std::ffi::OsString::from("/tmp/x.txt")]);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(program, "cmd");
+            assert_eq!(
+                args,
+                vec![
+                    std::ffi::OsString::from("/C"),
+                    std::ffi::OsString::from("start"),
+                    std::ffi::OsString::from(""),
+                    std::ffi::OsString::from("/tmp/x.txt"),
+                ]
+            );
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            assert_eq!(program, "xdg-open");
+            assert_eq!(args, vec![std::ffi::OsString::from("/tmp/x.txt")]);
+        }
+        let _ = path;
     }
 
     #[test]
