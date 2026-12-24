@@ -188,6 +188,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
           cache-dependency-path: apps/krat-gui/package-lock.json
+      - name: Set up MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
       - name: Install frontend dependencies
         run: npm ci
         working-directory: apps/krat-gui

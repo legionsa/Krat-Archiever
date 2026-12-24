@@ -534,6 +534,7 @@ fn take_pending_request(app: AppHandle) -> Option<OpenRequest> {
     app.state::<AppState>().take_pending()
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn queue_request(app: &AppHandle, request: OpenRequest) {
     app.state::<AppState>().set_pending(request.clone());
     let _ = app.emit("krat://request", request);
