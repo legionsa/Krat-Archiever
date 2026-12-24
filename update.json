@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "version": "0.2.0",
+  "publishedAt": "2026-12-24",
+  "notes": "Krat v0.2.0\n• Add/update archives in place (ZIP raw-copy fast path, atomic 7z/KGB/ZPAQ rewrites)\n• Overwrite, skip, rename and Ask-me conflict policies with a password field in Extract and Test\n• Split archives (.001 volumes), krat bench, Preferences, Open Recent, extract-and-open and one-click recommended preset\n• Independent RAR decoder (methods, filters, AES, safe symlinks, non-solid preview)\n• KGB2 AES-256 decryption for stored/PAQ6 archives and hardened extraction security\n• Preset cards now show estimated output size; RAR extraction entry added to the Add drawer",
+  "assets": {
+    "macos": {
+      "name": "Krat_0.2.0_universal.dmg",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_universal.dmg",
+      "sha256": "1d705b011af647fd7d345ce4687764b824267c15d169f62a02c9b5a5dc3fcccb",
+      "size": 8140800
+    },
+    "windows": {
+      "name": "Krat_0.2.0_x64-setup.exe",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_x64-setup.exe",
+      "sha256": "69ea881077396b452644dc16954dd48227b5062f05aca44d434b206866179382",
+      "size": 5012764
+    },
+    "linux-appimage": {
+      "name": "Krat_0.2.0_amd64.AppImage",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_amd64.AppImage",
+      "sha256": "d926bb939a5856f3b2bec7f353413d8decd8dd14d2ad665e7ade74cff201b172",
+      "size": 87964152
+    },
+    "linux-deb": {
+      "name": "Krat_0.2.0_amd64.deb",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_amd64.deb",
+      "sha256": "fdbeb3c29a768061c1eafe40045c7c42ddd41139816522fd070ecd15c8c46023",
+      "size": 4609984
+    }
+  }
+}

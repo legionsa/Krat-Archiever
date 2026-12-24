@@ -63,6 +63,7 @@ export const DEFAULT_PREFERENCES = {
   defaultConflict: "ask",
   verifyBeforeExtract: false,
   finderActions: true,
+  autoCheckUpdates: true,
 };
 
 export function normalizePreferences(raw) {
@@ -77,6 +78,7 @@ export function normalizePreferences(raw) {
     defaultConflict: conflict,
     verifyBeforeExtract: Boolean(input.verifyBeforeExtract),
     finderActions: input.finderActions !== false,
+    autoCheckUpdates: input.autoCheckUpdates !== false,
   };
 }
 export const CRYPTO_HINTS = {
@@ -93,6 +95,16 @@ export const state = {
   lastFolder: null,
   ui: { windowWidth: null, windowHeight: null },
   finderStatus: { supported: false, installed: false, detail: null },
+  updates: {
+    status: "idle",
+    result: null,
+    error: null,
+    jobId: null,
+    lastProgress: null,
+    ramForecast: null,
+    download: null,
+    autoChecked: false,
+  },
   jobModes: new Map(),
   resourceCache: new Map(),
   ramRss: 0,

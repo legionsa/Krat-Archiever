@@ -99,6 +99,10 @@ function formHtml() {
       <label class="check-row"><input type="checkbox" id="pref-verify"${p.verifyBeforeExtract ? " checked" : ""}> Verify archive checksums before extracting</label>
       <p class="field-hint">When on, extraction runs the integrity test first and stops if any entry fails. You can still toggle it per extraction.</p>
     </div>
+    <div class="field-block">
+      <label class="check-row"><input type="checkbox" id="pref-auto-updates"${p.autoCheckUpdates ? " checked" : ""}> Automatically check for updates on launch</label>
+      <p class="field-hint">Fetches Krat's <code>update.json</code> manifest from the GitHub repository. No telemetry or archive data is sent; downloads only start when you click “Download update”.</p>
+    </div>
     <hr class="hairline">
     ${finderBlock}
     <div class="form-actions">
@@ -129,12 +133,15 @@ function collectForm() {
   const verify = Boolean($("#pref-verify") && $("#pref-verify").checked);
   const finderEl = $("#pref-finder");
   const finderActions = finderEl ? Boolean(finderEl.checked) : Boolean(state.prefs.finderActions);
+  const autoEl = $("#pref-auto-updates");
+  const autoCheckUpdates = autoEl ? Boolean(autoEl.checked) : Boolean(state.prefs.autoCheckUpdates);
   return normalizePreferences({
     defaultDestination: dest,
     defaultPreset: preset,
     defaultConflict: conflict,
     verifyBeforeExtract: verify,
     finderActions,
+    autoCheckUpdates,
   });
 }
 

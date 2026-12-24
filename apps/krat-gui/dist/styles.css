@@ -2610,3 +2610,40 @@ code {
   color: var(--ink-muted);
   vertical-align: middle;
 }
+
+.updater-panel .result-big {
+  color: var(--green);
+}
+
+.updater-notes {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  background: rgba(255, 252, 225, 0.03);
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.updater-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.updater-source {
+  overflow-wrap: anywhere;
+}
+
+.updater-asset {
+  margin: 0 0 12px;
+}
+
+.updater-asset p {
+  margin: 4px 0 0;
+}

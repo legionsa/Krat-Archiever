@@ -99,6 +99,18 @@ export async function setFinderActions(enabled) {
   return invoke("set_finder_actions", { enabled });
 }
 
+export async function checkForUpdates() {
+  return invoke("check_for_updates_cmd");
+}
+
+export async function downloadUpdate(request) {
+  return invoke("download_update_cmd", request);
+}
+
+export async function openDownloadedUpdate(path) {
+  return invoke("open_downloaded_update_cmd", { path });
+}
+
 export async function setupNativeDrop(handler) {
   if (!IS_TAURI) return;
   const tauri = window.__TAURI__;

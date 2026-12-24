@@ -38,11 +38,13 @@ import * as analyze from "./analyze.js";
 import * as create from "./create.js";
 import * as archive from "./archive.js";
 import * as prefs from "./prefs.js";
+import * as updater from "./updater.js";
 
 function drawerBusy() {
   if (state.drawer.type === "create") return create.isBusy();
   if (state.drawer.type === "analyze") return state.analyze.status === "analyzing";
   if (state.drawer.type === "extract" || state.drawer.type === "test") return archive.isBusy();
+  if (state.drawer.type === "updates") return state.updates.status === "downloading";
   return false;
 }
 
@@ -50,6 +52,7 @@ function renderDrawerByType() {
   if (state.drawer.type === "create") create.renderDrawer();
   else if (state.drawer.type === "analyze") analyze.renderDrawer();
   else if (state.drawer.type === "preferences") prefs.renderDrawer();
+  else if (state.drawer.type === "updates") updater.renderDrawer();
   else if (state.drawer.type === "extract" || state.drawer.type === "test") archive.renderDrawer();
 }
 
@@ -602,6 +605,11 @@ const ACTIONS = {
   ...create.actions,
   ...archive.actions,
   ...prefs.actions,
+  ...updater.actions,
+  "open-updates": () => {
+    if (state.aboutOpen) closeAbout();
+    updater.openUpdates();
+  },
   "tool-add": openCreateFromSelection,
   "open-recent": async (el) => {
     if (drawerBusy()) return;
@@ -1048,6 +1056,7 @@ async function init() {
   const request = await takePendingRequest();
   if (request) await handleOpenRequest(request);
   app.updateChrome();
+  if (state.prefs.autoCheckUpdates) updater.autoCheckUpdates();
 }
 
 init().catch((err) => {

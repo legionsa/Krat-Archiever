@@ -61,6 +61,8 @@
           <div class="menu">
             <button class="menu-trigger" type="button" data-menu="help" aria-haspopup="true" aria-expanded="false">Help</button>
             <div class="menu-popup" data-menu-popup="help" role="menu" hidden>
+              <button class="menu-item" type="button" role="menuitem" data-action="open-updates">Check for Updates…</button>
+              <hr class="menu-rule">
               <button class="menu-item" type="button" role="menuitem" data-action="about-open">About Krat</button>
             </div>
           </div>
@@ -178,11 +180,12 @@
         <div><dt>Version</dt><dd id="about-version">0.2.0</dd></div>
         <div><dt>Stack</dt><dd>Rust workspace, Tauri 2, clean-room PAQ6 lineage codec</dd></div>
         <div><dt>License</dt><dd>MIT OR Apache-2.0</dd></div>
-        <div><dt>Privacy</dt><dd>No network calls, no telemetry. Everything runs on this machine.</dd></div>
+        <div><dt>Privacy</dt><dd>No telemetry. Archiving runs locally; update checks fetch the GitHub manifest only when enabled.</dd></div>
         <div><dt>Finder</dt><dd>Quick Actions: Compress with Krat (.zip) and Compress with Krat (.zpaq). Double-click a .rar, .kgb or .zpaq file to extract it here.</dd></div>
       </dl>
       <div class="modal-actions">
         <button class="pill pill-primary" type="button" data-action="install-finder" id="about-install-finder" data-finder-action>Install Finder Quick Actions</button>
+        <button class="pill" type="button" data-action="open-updates">Check for Updates…</button>
         <button class="pill" type="button" data-action="about-close">Close</button>
       </div>
     </div>

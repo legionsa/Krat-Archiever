@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod updater;
+
 mod finder;
 
 use std::collections::HashMap;
@@ -16,20 +18,20 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Default)]
-struct AppState {
-    jobs: Mutex<HashMap<String, CancelToken>>,
+pub(crate) struct AppState {
+    pub(crate) jobs: Mutex<HashMap<String, CancelToken>>,
     pending_request: Mutex<Option<OpenRequest>>,
 }
 
 impl AppState {
-    fn start_job(&self, job_id: &str) -> CancelToken {
+    pub(crate) fn start_job(&self, job_id: &str) -> CancelToken {
         let token = CancelToken::new();
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         jobs.insert(job_id.to_string(), token.clone());
         token
     }
 
-    fn finish_job(&self, job_id: &str) {
+    pub(crate) fn finish_job(&self, job_id: &str) {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         jobs.remove(job_id);
     }
@@ -73,7 +75,7 @@ struct JobProgressPayload {
     progress: Progress,
 }
 
-fn progress_sink(app: &AppHandle, job_id: &str) -> ProgressSink {
+pub(crate) fn progress_sink(app: &AppHandle, job_id: &str) -> ProgressSink {
     let app = app.clone();
     let job = job_id.to_string();
     ProgressSink::new(move |progress: Progress| {
@@ -140,6 +142,7 @@ pub struct Preferences {
     pub default_conflict: String,
     pub verify_before_extract: bool,
     pub finder_actions: bool,
+    pub auto_check_updates: bool,
 }
 
 impl Default for Preferences {
@@ -150,6 +153,7 @@ impl Default for Preferences {
             default_conflict: "ask".into(),
             verify_before_extract: false,
             finder_actions: true,
+            auto_check_updates: true,
         }
     }
 }
@@ -1095,7 +1099,7 @@ fn reveal_path(path: String) -> Result<(), String> {
     Err("reveal is not supported on this platform".into())
 }
 
-pub fn open_command_for(path: &Path) -> (String, Vec<std::ffi::OsString>) {
+pub(crate) fn open_command_for(path: &Path) -> (String, Vec<std::ffi::OsString>) {
     #[cfg(target_os = "macos")]
     {
         return ("open".into(), vec![path.as_os_str().to_os_string()]);
@@ -1296,6 +1300,9 @@ pub fn run() {
             preview_entry_cmd,
             rename_file,
             diagnose_file,
+            updater::check_for_updates_cmd,
+            updater::download_update_cmd,
+            updater::open_downloaded_update_cmd,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Krat");

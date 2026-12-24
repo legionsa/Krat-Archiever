@@ -89,25 +89,42 @@ sha256 "1d705b011af647fd7d345ce4687764b824267c15d169f62a02c9b5a5dc3fcccb"
 The maintainer must update this sha256 after each new universal build. The cask
 installs `Krat.app`; the `krat` CLI is not symlinked (see the cask caveats).
 
-## Updater (Tauri) — documented, not wired into production code
+## In-app updater (GitHub manifest)
 
-The Tauri updater plugin is intentionally **not** added to `apps/krat-gui`
-production code or `tauri.conf.json` to avoid breaking config. To enable it
-later:
+Krat uses a lightweight updater implemented in the Tauri backend (`src-tauri/src/updater.rs`) instead of the Tauri updater plugin. It checks the manifest committed to the repository root:
 
-1. Add the `tauri-plugin-updater` dependency to `apps/krat-gui/src-tauri/Cargo.toml`
-   and register the plugin in the Tauri backend.
-2. Generate a signing keypair (`tauri signer` or `cargo tauri signer`) and set
-   `TAURI_SIGNING_PRIVATE_KEY` (CI) / embed `TAURI_UPDATER_PUBKEY` in the
-   updater config.
-3. Publish releases via GitHub; the updater checks the release assets.
-
-Add commented env hints in CI:
 ```
-# TAURI_SIGNING_PRIVATE_KEY=...
-# TAURI_UPDATER_PUBKEY=...
+https://raw.githubusercontent.com/legionsa/Krat-Archiever/main/update.json
 ```
-No updater signing happens locally; no private key exists on this host.
+
+`KRAT_UPDATE_MANIFEST_URL` can override the manifest URL for local QA (HTTPS, or plain HTTP only for `localhost`/`127.0.0.1`). The repository must be public for the default raw manifest URL and release asset downloads to be reachable without GitHub credentials; for a private repository, host the manifest and packages on a public endpoint and point `KRAT_UPDATE_MANIFEST_URL` at it.
+
+### Manifest schema
+
+See [`../update.json`](../update.json). Fields:
+
+- `schema`: must be `1`.
+- `version`: latest release version (`major.minor.patch`, optional `-prerelease`).
+- `publishedAt`, `notes`: display metadata (notes capped at 8,000 characters).
+- `assets`: map of `macos`, `windows`, `linux-appimage`, `linux-deb` (platform keys) to:
+  - `name`: validated filename with the platform’s allowed extension (`.dmg/.pkg`, `.exe/.msi`, `.AppImage`, `.deb`).
+  - `url`: must be `https://github.com/legionsa/Krat-Archiever/releases/download/...`.
+  - `sha256`: 64 lowercase hex characters.
+  - `size`: optional byte size, capped at 512 MiB.
+
+### Update flow
+
+1. **Check:** Help → Check for Updates… (or automatic on launch when “Automatically check for updates on launch” is enabled in Preferences) fetches the manifest over HTTPS with a short timeout and 256 KiB response cap, compares versions and selects the asset for the current OS (`linux-appimage` preferred over `linux-deb`).
+2. **Download:** Download update streams the asset with progress/ETA/cancel into `Downloads/Krat Updates` with a `0600` temp file, enforces the size limit, hashes with SHA-256, deletes on mismatch, and only then renames into place.
+3. **Install:** Open installer launches only a validated archive inside Krat’s own update folder (`.dmg/.pkg/.exe/.msi/.AppImage/.deb`). Krat never replaces its own binary silently; the OS installer handles the final step.
+
+### Releasing a new version
+
+1. Bump `version` in `Cargo.toml`, commit, tag `vX.Y.Z`, and let the release workflow publish assets.
+2. Read the published `SHA256SUMS` (or the release assets’ digests) and write `update.json` with the new `version`, `publishedAt`, `notes`, asset names, URLs and SHA-256 values.
+3. Commit and push `update.json` to `main`. Existing Krat apps with the updater enabled will offer the new version on their next check.
+
+The updater requires no private signing key beyond the manifest’s SHA-256 hashes; ensure the repository’s `main` branch is protected so only maintainers can change `update.json`. The downloaded package itself is not platform-code-signed unless the release workflow’s Apple signing/notarization secrets are configured (see above).
 
 ## CI / release workflows
 
@@ -128,6 +145,7 @@ is a deterministic seeded-mutation smoke test included in `cargo test
 
 ## Credentials
 
-Signing (macOS/Windows), notarization, the Homebrew sha256 token, and the
-Tauri updater private key all require maintainer credentials. They are
-CI-ready via GitHub Actions secrets and are never executed on this host.
+Signing (macOS/Windows), notarization and the Homebrew sha256 update require
+maintainer credentials. They are CI-ready via GitHub Actions secrets and are
+never executed on this host. The in-app updater only needs the committed
+`update.json` hashes.

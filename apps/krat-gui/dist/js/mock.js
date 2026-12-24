@@ -1,4 +1,4 @@
-import { state, PRESETS, FORMAT_LABEL, mockEmit, basename } from "./util.js";
+import { state, PRESETS, FORMAT_LABEL, mockEmit, basename, showToast } from "./util.js";
 
 const mockJobs = new Map();
 const MOCK_UI_KEY = "krat-mock-ui-state";
@@ -18,6 +18,7 @@ function mockUiDefaults() {
       defaultConflict: "ask",
       verifyBeforeExtract: false,
       finderActions: true,
+      autoCheckUpdates: true,
     },
   };
 }
@@ -443,6 +444,108 @@ async function mockCreate(jobId, request) {
   };
 }
 
+function mockUpdateAsset(version) {
+  const platform = new URLSearchParams(window.location.search).get("platform") || "web-preview";
+  if (platform === "windows") {
+    return {
+      platform: "windows",
+      name: `Krat_${version}_x64-setup.exe`,
+      url: `https://github.com/legionsa/Krat-Archiever/releases/download/v${version}/Krat_${version}_x64-setup.exe`,
+      sha256: "b".repeat(64),
+      size: 5012764,
+    };
+  }
+  if (platform === "linux") {
+    return {
+      platform: "linux-appimage",
+      name: `Krat_${version}_amd64.AppImage`,
+      url: `https://github.com/legionsa/Krat-Archiever/releases/download/v${version}/Krat_${version}_amd64.AppImage`,
+      sha256: "c".repeat(64),
+      size: 87964152,
+    };
+  }
+  return {
+    platform: "macos",
+    name: `Krat_${version}_universal.dmg`,
+    url: `https://github.com/legionsa/Krat-Archiever/releases/download/v${version}/Krat_${version}_universal.dmg`,
+    sha256: "a".repeat(64),
+    size: 8140800,
+  };
+}
+
+function mockCheckForUpdates() {
+  const params = new URLSearchParams(window.location.search);
+  const simulate = params.get("update") === "1" || params.get("update") === "true";
+  const currentVersion = "0.2.0";
+  const latestVersion = simulate ? "0.3.0" : currentVersion;
+  return {
+    currentVersion,
+    latestVersion,
+    updateAvailable: simulate,
+    notes: simulate
+      ? "Preview update notes:\n• Faster RAR extraction\n• Installer builder with custom welcome and terms pages\n• Security fixes"
+      : "You are running the latest Krat release.",
+    publishedAt: simulate ? "2026-12-24" : null,
+    manifestUrl: "https://raw.githubusercontent.com/legionsa/Krat-Archiever/main/update.json",
+    asset: mockUpdateAsset(latestVersion),
+  };
+}
+
+async function mockDownloadUpdate(jobId, request) {
+  const job = { cancelled: false };
+  mockJobs.set(jobId, job);
+  const total = Number(request.expectedSize) || 8140800;
+  const filename = String(request.filename || "Krat_update.dmg");
+  const speed = 24 * 1024 * 1024;
+  for (let i = 0; i <= 6; i += 1) {
+    if (job.cancelled) {
+      mockJobs.delete(jobId);
+      throw "Download cancelled.";
+    }
+    const done = Math.round((total * i) / 6);
+    mockEmit("krat://progress", {
+      job_id: jobId,
+      kind: "updates",
+      stage: "Downloading update",
+      current_path: filename,
+      bytes_done: done,
+      bytes_total: total,
+      files_done: 0,
+      files_total: 1,
+      throughput_bps: speed,
+      eta_secs: Math.max(0, (total - done) / speed),
+      elapsed_secs: i * 0.25,
+      message: null,
+    });
+    await sleep(90);
+  }
+  if (job.cancelled) {
+    mockJobs.delete(jobId);
+    throw "Download cancelled.";
+  }
+  mockJobs.delete(jobId);
+  mockEmit("krat://progress", {
+    job_id: jobId,
+    kind: "updates",
+    stage: "Update downloaded and verified",
+    current_path: filename,
+    bytes_done: total,
+    bytes_total: total,
+    files_done: 1,
+    files_total: 1,
+    throughput_bps: speed,
+    eta_secs: 0,
+    elapsed_secs: 1.5,
+    message: null,
+  });
+  return {
+    path: `/Users/you/Downloads/Krat Updates/${filename}`,
+    filename,
+    size: total,
+    sha256: String(request.sha256 || "a".repeat(64)),
+  };
+}
+
 async function mockUpdate(jobId, request) {
   const archive = String(request.archive || "");
   if (archive.toLowerCase().endsWith(".rar")) throw "RAR archives are read-only";
@@ -763,6 +866,12 @@ export async function mockInvoke(cmd, args = {}) {
     return `/tmp/krat-open/${basename(args.entry || "entry.txt")}`;
   }
   if (cmd === "update_archive_cmd") return mockUpdate(args.jobId, args.request || {});
+  if (cmd === "check_for_updates_cmd") return mockCheckForUpdates();
+  if (cmd === "download_update_cmd") return mockDownloadUpdate(args.jobId, args);
+  if (cmd === "open_downloaded_update_cmd") {
+    showToast(`Preview: opened ${args.path}`);
+    return args.path;
+  }
   if (cmd === "take_pending_request") return mockPendingRequest();
   if (cmd === "analyze_paths_cmd") return mockAnalyze(args.jobId, args.paths || []);
   if (cmd === "create_archive_cmd") return mockCreate(args.jobId, args.request || {});
