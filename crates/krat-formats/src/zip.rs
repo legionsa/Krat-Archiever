@@ -7,8 +7,8 @@ use std::time::Instant;
 use krat_core::{
     collect_sources, sanitize_entry_path, validate_symlink_target, ArchiveInfo, BombGuard,
     CancelToken, CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format,
-    KratError, OpenOptions, ProgressReporter, ProgressSink, Result, SecurityLimits, StagedFile,
-    TestReport,
+    KratError, OpenOptions, ProgressReporter, ProgressSink, Result, SecurityLimits,
+    SourceCollection, StagedFile, TestReport,
 };
 use zip::read::ZipFileEntry;
 use zip::result::ZipError;
@@ -17,9 +17,10 @@ use zip::{AesMode, CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::util::{
     check_destination, civil_to_unix, ensure_directory, is_wanted, make_selection, place_symlink,
+    resolve_conflict_target, ConflictOutcome,
 };
 
-fn map_zip_err(err: ZipError) -> KratError {
+pub(crate) fn map_zip_err(err: ZipError) -> KratError {
     match err {
         ZipError::Io(e) => KratError::Io(e),
         ZipError::InvalidPassword => KratError::WrongPassword,
@@ -227,6 +228,8 @@ impl ZipReader {
             ProgressReporter::new("extract", bytes_total, selected_files, progress.clone());
         reporter.set_stage("Extracting ZIP entries");
 
+        let policy = options.effective_conflict();
+
         let mut files_extracted = 0u32;
         let mut dirs_created = 0u32;
         let mut bytes_written = 0u64;
@@ -263,15 +266,25 @@ impl ZipReader {
                     .trim_end_matches('\0')
                     .to_string();
                 validate_symlink_target(&meta.path, &target)?;
-                place_symlink(&options.dest, &meta.path, &target, options.overwrite)?;
-                files_extracted += 1;
-                reporter.add_file();
+                match place_symlink(&options.dest, &meta.path, &target, policy)? {
+                    true => {
+                        files_extracted += 1;
+                        reporter.add_file();
+                    }
+                    false => entries_skipped += 1,
+                }
                 continue;
             }
 
             let mut entry = Self::open_entry(&mut archive, index, meta, self.password.as_deref())?;
-            let target_path = krat_core::prepare_output_path(&options.dest, &meta.path)?;
-            let mut staged = StagedFile::create(&target_path, options.overwrite)?;
+            let target_path = match resolve_conflict_target(&options.dest, &meta.path, policy)? {
+                ConflictOutcome::Skip => {
+                    entries_skipped += 1;
+                    continue;
+                }
+                ConflictOutcome::Use(path) => path,
+            };
+            let mut staged = StagedFile::create(&target_path, true)?;
             let mut hasher = crc32fast::Hasher::new();
             let mut written = 0u64;
             loop {
@@ -429,7 +442,7 @@ impl ZipReader {
     }
 }
 
-fn unix_to_zip_datetime(unix: i64) -> Option<DateTime> {
+pub(crate) fn unix_to_zip_datetime(unix: i64) -> Option<DateTime> {
     if unix <= 0 {
         return None;
     }
@@ -462,6 +475,11 @@ pub fn create_zip(
     check_destination(&options.destination)?;
     let password = options.effective_password().map(str::to_string);
     let level = options.effective_level().min(9) as i64;
+
+    let use_parallel = password.is_none() && level > 0;
+    if use_parallel {
+        return create_zip_parallel(options, &collection, progress, cancel, started);
+    }
 
     let result = (|| -> Result<()> {
         let file = File::create(&options.destination)?;
@@ -549,5 +567,102 @@ pub fn create_zip(
         ratio,
         elapsed_ms: started.elapsed().as_millis() as u64,
         warnings: collection.skipped,
+    })
+}
+
+fn create_zip_parallel(
+    options: &CreateOptions,
+    collection: &SourceCollection,
+    progress: &ProgressSink,
+    cancel: &CancelToken,
+    started: Instant,
+) -> Result<CreateReport> {
+    cancel.check()?;
+    let level = options.effective_level().min(9) as i64;
+    let compression_level = level.clamp(1, 9);
+
+    let file = File::create(&options.destination)?;
+    let mut zip = ZipWriter::new(file).set_auto_large_file();
+    let reporter = ProgressReporter::new(
+        "create",
+        collection.total_bytes,
+        collection.file_count,
+        progress.clone(),
+    );
+    reporter.set_stage("Writing ZIP entries (parallel)");
+
+    for source in &collection.entries {
+        cancel.check()?;
+        if source.is_dir {
+            let mtime = fs::metadata(&source.source_path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(krat_core::system_time_to_unix)
+                .and_then(unix_to_zip_datetime);
+            let mut file_options = SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Stored)
+                .unix_permissions(0o755);
+            if let Some(dt) = mtime {
+                file_options = file_options.last_modified_time(dt);
+            }
+            zip.add_directory(source.archive_path.trim_end_matches('/'), file_options)
+                .map_err(map_zip_err)?;
+        }
+    }
+
+    let file_entries: Vec<(String, PathBuf, SimpleFileOptions)> = collection
+        .entries
+        .iter()
+        .filter(|s| !s.is_dir)
+        .map(|source| {
+            let mtime = fs::metadata(&source.source_path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(krat_core::system_time_to_unix)
+                .and_then(unix_to_zip_datetime);
+            let mut file_options = SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Deflated)
+                .compression_level(Some(compression_level))
+                .unix_permissions(0o644);
+            if let Some(dt) = mtime {
+                file_options = file_options.last_modified_time(dt);
+            }
+            (
+                source.archive_path.clone(),
+                source.source_path.clone(),
+                file_options,
+            )
+        })
+        .collect();
+
+    if !file_entries.is_empty() {
+        zip.par_append_from_paths(file_entries)
+            .map_err(map_zip_err)?;
+    }
+
+    if cancel.is_cancelled() {
+        let _ = fs::remove_file(&options.destination);
+        return Err(KratError::Cancelled);
+    }
+
+    zip.finish().map_err(map_zip_err)?;
+    reporter.finish("Archive written");
+
+    let bytes_out = fs::metadata(&options.destination)?.len();
+    let ratio = if collection.total_bytes > 0 {
+        bytes_out as f64 / collection.total_bytes as f64
+    } else {
+        0.0
+    };
+    Ok(CreateReport {
+        format: Format::Zip,
+        destination: options.destination.display().to_string(),
+        files: collection.file_count,
+        dirs: collection.dir_count,
+        bytes_in: collection.total_bytes,
+        bytes_out,
+        ratio,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        warnings: collection.skipped.clone(),
     })
 }

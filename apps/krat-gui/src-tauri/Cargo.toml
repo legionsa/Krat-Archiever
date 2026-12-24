@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [lib]
 name = "krat_gui_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build.workspace = true

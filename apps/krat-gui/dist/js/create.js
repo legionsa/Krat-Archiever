@@ -1,21 +1,24 @@
 import {
   $,
   state,
+  app,
   PRESETS,
   PRESET_ORDER,
   FORMAT_LABEL,
+  FORMAT_PRESET,
   CRYPTO_HINTS,
   esc,
   formatBytes,
   formatMs,
   basename,
+  dirname,
   defaultDestination,
   errorMessage,
   isCancelledMessage,
   newJobId,
   uniqueItems,
 } from "./util.js";
-import { getResource, invoke, revealPath } from "./bridge.js";
+import { getResource, invoke, pickFiles, pickFolder, pickSave, revealPath } from "./bridge.js";
 import { emptyStateHtml, errorPanelHtml, resultStats, warningNotes } from "./ui.js";
 import {
   cancelModeJob,
@@ -30,92 +33,155 @@ function presetAvailable(id) {
   return Boolean(preset) && !(preset.format === "zpaq" && !state.caps.zpaq);
 }
 
-function createBlocker() {
+function blocker() {
   const s = state.create;
+  if (s.mode === "update") {
+    if (!s.items.length) return "Add a file or folder to update the archive.";
+    if (!presetAvailable(s.preset)) return "This archive format is not available in this build.";
+    return "";
+  }
   if (!s.items.length) return "Add a file or folder to start.";
-  if (!s.destination.trim()) return "Choose where to save the archive.";
   if (!presetAvailable(s.preset)) return "Extreme needs the zpaq Cargo feature.";
+  if (!(s.batch && s.items.length > 1) && (!s.destination || !s.destination.trim())) {
+    return "Choose where to save the archive.";
+  }
   return "";
 }
 
-function renderSources() {
-  const host = $("#create-sources");
-  if (!host) return;
-  const busy = state.create.status === "running";
-  if (!state.create.items.length) {
-    host.innerHTML = `<p class="empty-sources">Nothing added yet. Pick files or a folder, or drop them here.</p>`;
-    return;
+export function isBusy() {
+  return state.create.status === "running" || (state.create.status === "batch" && state.createBatch.running);
+}
+
+function emptyBatch() {
+  return { tasks: [], index: -1, running: false, finished: false, cancelled: false, preset: "balanced", level: 6, password: "", resource: { compress_mb: 0, extract_mb: 0 } };
+}
+
+export async function refreshResource() {
+  const s = state.create;
+  const preset = PRESETS[s.preset] || PRESETS.balanced;
+  const requestId = ++s.resourceRequest;
+  let res = { compress_mb: 0, extract_mb: 0 };
+  try {
+    res = await getResource(preset.format, s.level);
+  } catch {
+    /* keep zeros */
   }
-  host.innerHTML = state.create.items
+  if (requestId !== s.resourceRequest) return;
+  s.resource = res;
+  if (state.drawer.type === "create" && s.status === "idle") {
+    updateIdleDom();
+  }
+}
+
+function presetRowHtml(id) {
+  const p = PRESETS[id];
+  const s = state.create;
+  const unavailable = p.format === "zpaq" && !state.caps.zpaq;
+  const selected = s.preset === id;
+  const badge = unavailable ? "Not in this build" : `${FORMAT_LABEL[p.format]} archive`;
+  return `<label class="preset-option${selected ? " selected" : ""}${unavailable ? " disabled" : ""}" data-preset-option="${id}">
+    <input type="radio" name="create-preset" value="${id}" data-preset-radio="create"${selected ? " checked" : ""}${unavailable ? " disabled" : ""}>
+    <span class="radio-mark" aria-hidden="true"></span>
+    <span class="preset-main">
+      <span class="preset-name">${esc(p.label)}</span>
+      <span class="preset-tagline">${esc(p.tagline)}</span>
+    </span>
+    <span class="preset-badge">${esc(badge)}</span>
+  </label>`;
+}
+
+function formHtml() {
+  const s = state.create;
+  const update = s.mode === "update";
+  const info = s.updateInfo || state.archive.info || null;
+  const formatTag = info ? info.format_label || FORMAT_LABEL[info.format] || info.format : FORMAT_LABEL[(PRESETS[s.preset] || PRESETS.balanced).format];
+  const archiveBlock = update
+    ? `<div class="field-block">
+        <span class="field-label">Archive</span>
+        <div class="result-line result-dest">${esc(s.archivePath)}</div>
+        <div class="entry-flags"><span class="tag">${esc(formatTag)}</span>${info && info.encrypted ? '<span class="tag tag-lock">encrypted</span>' : ""}<span class="tag tag-muted">existing entries are kept</span></div>
+        <p class="field-hint">New entries replace existing entries with the same path. Everything else in the archive is preserved. Krat writes the updated archive atomically, so a failed update leaves the original untouched.</p>
+      </div>`
+    : "";
+  const presetBlock = update
+    ? `<div class="field-block">
+        <span class="field-label">Preset</span>
+        <p class="field-hint update-preset-hint"><strong>${esc((PRESETS[s.preset] || PRESETS.balanced).label)}</strong> · ${esc((PRESETS[s.preset] || PRESETS.balanced).tagline)} — the archive format stays ${esc(FORMAT_LABEL[(PRESETS[s.preset] || PRESETS.balanced).format])}.</p>
+      </div>`
+    : `<fieldset class="preset-fieldset">
+      <legend class="field-label">Preset</legend>
+      <div class="preset-list">${PRESET_ORDER.map(presetRowHtml).join("")}</div>
+    </fieldset>`;
+  const destBlock = update
+    ? ""
+    : `<div class="field-block" id="create-dest-block">
+      <label class="field-label" for="create-dest">Save archive to</label>
+      <div class="input-row">
+        <input id="create-dest" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="Choose a destination" value="${esc(s.destination)}">
+        <button class="pill pill-sm" type="button" data-action="create-pick-dest">Choose location</button>
+      </div>
+      <p class="field-hint" id="create-dest-hint"></p>
+    </div>`;
+  const batchRow = !update && s.items.length > 1
+    ? `<label class="check-row"><input type="checkbox" id="create-batch"${s.batch ? " checked" : ""}> Create one archive per source</label>
+      <p class="field-hint batch-hint"${s.batch ? "" : " hidden"}>Each source is saved next to itself as &lt;name&gt;.${esc((PRESETS[s.preset] || PRESETS.balanced).ext)}. Existing archives with that name are overwritten.</p>`
+    : "";
+  return `<div class="field-block">
+      <div class="panel-head">
+        <span class="field-label">${update ? "New or replacement entries" : "Sources"}</span>
+        <div class="panel-actions">
+          <button class="pill pill-sm" type="button" data-action="create-add-files">Add files</button>
+          <button class="pill pill-sm" type="button" data-action="create-add-folder">Add folder</button>
+          <button class="text-btn" type="button" data-action="create-clear">Clear</button>
+        </div>
+      </div>
+      <div id="create-sources">${sourcesHtml()}</div>
+      ${batchRow}
+    </div>
+    <hr class="hairline">
+    ${archiveBlock}
+    ${presetBlock}
+    ${destBlock}
+    <div class="field-row">
+      <div class="field-block">
+        <label class="field-label" for="create-level">Level</label>
+        <select id="create-level" class="select-input"></select>
+        <p class="field-hint" id="create-level-hint"></p>
+      </div>
+      <div class="field-block">
+        <label class="field-label" for="create-password">${update ? "Archive password" : "Password"} <span class="field-hint-inline">optional</span></label>
+        <input id="create-password" class="text-input" type="password" autocomplete="new-password" placeholder="${update ? "Required if the archive is encrypted" : "Leave empty for no encryption"}" value="${esc(s.password)}">
+      </div>
+    </div>
+    <p class="field-hint" id="create-crypto-hint"></p>
+    <div class="summary-line" data-create-summary></div>
+    <div class="form-actions">
+      <button class="pill pill-primary" type="button" id="create-start" data-action="create-start">${update ? "Add to archive" : "Start compression"}</button>
+      <span class="field-hint" id="create-blocker"></span>
+    </div>`;
+}
+
+function sourcesHtml() {
+  const s = state.create;
+  if (!s.items.length) {
+    return `<p class="empty-sources">Nothing added yet. Add files or a folder.</p>`;
+  }
+  return `<div class="sources-list">${s.items
     .map((item, index) => {
       const kind = item.kind === "folder" ? "Folder" : "File";
       return `<div class="source-row">
         <span class="source-kind">${esc(kind)}</span>
         <span class="source-path">${esc(item.path)}</span>
-        <button class="icon-btn" type="button" data-action="create-remove" data-index="${index}" aria-label="Remove ${esc(basename(item.path))}"${busy ? " disabled" : ""}>×</button>
+        <button class="icon-btn" type="button" data-action="create-remove" data-index="${index}" aria-label="Remove ${esc(basename(item.path))}">×</button>
       </div>`;
     })
-    .join("");
+    .join("")}</div>`;
 }
 
-function renderPresets() {
-  const host = $("#create-presets");
-  if (!host) return;
-  const s = state.create;
-  const busy = s.status === "running";
-  host.innerHTML = PRESET_ORDER.map((id) => {
-    const p = PRESETS[id];
-    const unavailable = p.format === "zpaq" && !state.caps.zpaq;
-    const selected = s.preset === id;
-    const disabled = unavailable || busy;
-    const badge = unavailable ? "Not in this build" : `${FORMAT_LABEL[p.format]} archive`;
-    return `<label class="preset-option${selected ? " selected" : ""}${unavailable ? " disabled" : ""}" data-preset-option="${id}">
-      <input type="radio" name="create-preset" value="${id}" data-preset-radio="create"${selected ? " checked" : ""}${disabled ? " disabled" : ""}>
-      <span class="radio-mark" aria-hidden="true"></span>
-      <span class="preset-main">
-        <span class="preset-name">${esc(p.label)}</span>
-        <span class="preset-tagline">${esc(p.tagline)}</span>
-        <span class="preset-ram-inline" data-preset-ram="${id}"></span>
-      </span>
-      <span class="preset-badge">${esc(badge)}</span>
-    </label>`;
-  }).join("");
-  fillPresetRamInline();
-}
-
-async function fillPresetRamInline() {
-  for (const id of PRESET_ORDER) {
-    const p = PRESETS[id];
-    const el = document.querySelector(`[data-preset-ram="${id}"]`);
-    if (!el) continue;
-    if (p.format === "zpaq" && !state.caps.zpaq) {
-      el.textContent = "Needs the zpaq feature";
-      continue;
-    }
-    try {
-      const res = await getResource(p.format, p.defaultLevel);
-      el.textContent = `Pack ${Math.round(res.compress_mb)} MB · unpack ${Math.round(res.extract_mb)} MB at default level`;
-    } catch {
-      el.textContent = "";
-    }
-  }
-}
-
-function sourceInputsDisabled(busy) {
-  const ids = ["#create-dest", "#create-password", "#create-level"];
-  for (const id of ids) {
-    const el = $(id);
-    if (el) el.disabled = busy;
-  }
-  const actionNames = ["create-add-files", "create-add-folder", "create-clear", "create-pick-dest", "create-remove"];
-  for (const el of document.querySelectorAll("[data-action]")) {
-    if (actionNames.includes(el.dataset.action)) el.disabled = busy;
-  }
-}
-
-function syncForm() {
+function updateIdleDom() {
   const s = state.create;
   const p = PRESETS[s.preset] || PRESETS.balanced;
+  const res = s.resource || { compress_mb: 0, extract_mb: 0 };
   const dest = $("#create-dest");
   if (dest && dest.value !== s.destination) dest.value = s.destination;
   const pw = $("#create-password");
@@ -132,13 +198,13 @@ function syncForm() {
     }
     if (Number(levelSel.value) !== s.level) levelSel.value = String(s.level);
   }
-  sourceInputsDisabled(s.status === "running");
-}
-
-function updateHints() {
-  const s = state.create;
-  const p = PRESETS[s.preset] || PRESETS.balanced;
-  const res = s.resource || { compress_mb: 0, extract_mb: 0 };
+  for (const label of document.querySelectorAll("[data-preset-option]")) {
+    const id = label.dataset.presetOption;
+    const input = label.querySelector("input");
+    const selected = id === s.preset;
+    label.classList.toggle("selected", selected);
+    if (input) input.checked = selected;
+  }
   let levelHint = "";
   if (p.format === "zip") levelHint = s.level === 0 ? "Stored (no compression)" : `Deflate level ${s.level}`;
   else if (p.format === "7z") levelHint = `LZMA2 level ${s.level}`;
@@ -160,83 +226,78 @@ function updateHints() {
         ? "Suggested from your first source. Edit it or choose a location to change it."
         : "";
   }
-}
-
-function updateButton() {
-  const s = state.create;
-  const p = PRESETS[s.preset] || PRESETS.balanced;
-  const start = $("#create-start");
-  if (!start) return;
-  const running = s.status === "running";
-  const blocker = createBlocker();
-  start.disabled = running || Boolean(blocker);
-  start.textContent = running ? "Compressing…" : `Start ${FORMAT_LABEL[p.format]} compression`;
-  const blockerEl = $("#create-blocker");
-  if (blockerEl) blockerEl.textContent = running ? "" : blocker || "";
-  const formCancel = $("#create-cancel");
-  if (formCancel) formCancel.hidden = true;
-}
-
-function createSummaryHtml() {
-  const s = state.create;
-  const p = PRESETS[s.preset] || PRESETS.balanced;
-  const res = s.resource || { compress_mb: 0, extract_mb: 0 };
-  if (!s.items.length) {
-    return emptyStateHtml({
-      eyebrow: "{ Nothing queued }",
-      title: "Add something to squeeze.",
-      text: "Choose files or a folder on the left. Krat shows the real peak RAM for the selected level here before you start.",
-      actions: [
-        { action: "create-add-folder", label: "Add a folder", primary: true },
-        { action: "create-add-files", label: "Add files" },
-      ],
-    });
+  const batchCheck = $("#create-batch");
+  if (batchCheck) batchCheck.checked = s.batch;
+  const update = s.mode === "update";
+  const destBlock = $("#create-dest-block");
+  if (destBlock) destBlock.hidden = update || (s.batch && s.items.length > 1);
+  const batchHint = document.querySelector("[data-batch-hint]");
+  if (batchHint) {
+    batchHint.hidden = !(s.batch && s.items.length > 1);
+    batchHint.textContent = `Each source is saved next to itself as <name>.${p.ext}. Existing archives with that name are overwritten.`;
   }
-  const dest = s.destination || "No destination yet";
-  return `<div class="result-panel">
-    <p class="result-kicker">Ready to compress</p>
-    <h2 class="idle-title">${esc(p.label)} <span class="idle-format">${esc(FORMAT_LABEL[p.format])}</span></h2>
-    <p class="result-line">${esc(p.tagline)}</p>
-    <div class="result-stats">
-      <div class="result-stat"><strong>${Math.round(res.compress_mb)} MB</strong><span>peak pack RAM, forecast</span></div>
-      <div class="result-stat"><strong>${Math.round(res.extract_mb)} MB</strong><span>peak unpack RAM, forecast</span></div>
-      <div class="result-stat"><strong>${s.items.length}</strong><span>source${s.items.length === 1 ? "" : "s"}</span></div>
-    </div>
-    <p class="result-line result-dest" data-create-summary-dest>${esc(dest)}</p>
-    <p class="field-hint">Cancel stops the job and removes any partial archive. Keep the unpack RAM above free if you plan to extract this archive later.</p>
-  </div>`;
+  const summary = document.querySelector("[data-create-summary]");
+  if (summary) {
+    if (update) {
+      summary.innerHTML = `<span><strong>${s.items.length}</strong> new or replacement source${s.items.length === 1 ? "" : "s"}</span><span><strong>${Math.round(res.compress_mb)} MB</strong> peak pack RAM</span><span><strong>${p.label}</strong> · ${FORMAT_LABEL[p.format]}</span>`;
+    } else if (s.batch && s.items.length > 1) {
+      summary.innerHTML = `<span><strong>${s.items.length}</strong> separate ${FORMAT_LABEL[p.format]} archives</span><span><strong>${Math.round(res.compress_mb)} MB</strong> peak pack RAM</span><span><strong>${Math.round(res.extract_mb)} MB</strong> peak unpack RAM</span>`;
+    } else {
+      summary.innerHTML = `<span><strong>${Math.round(res.compress_mb)} MB</strong> peak pack RAM</span><span><strong>${Math.round(res.extract_mb)} MB</strong> peak unpack RAM</span><span><strong>${s.items.length}</strong> source${s.items.length === 1 ? "" : "s"}</span>`;
+    }
+  }
+  const start = $("#create-start");
+  const block = blocker();
+  if (start) {
+    start.disabled = Boolean(block);
+    if (update) start.textContent = s.items.length ? `Add ${s.items.length} item${s.items.length === 1 ? "" : "s"} to archive` : "Add to archive";
+    else start.textContent = s.batch && s.items.length > 1 ? `Create ${s.items.length} ${FORMAT_LABEL[p.format]} archives` : `Start ${FORMAT_LABEL[p.format]} compression`;
+  }
+  const blockerEl = $("#create-blocker");
+  if (blockerEl) blockerEl.textContent = block || "";
 }
 
-function createDoneHtml(report) {
+function resultHtml(report) {
   const ratio = Number(report.ratio) || 0;
   const bigger = ratio > 1.02;
-  const line = bigger
-    ? `Output size, share of the ${formatBytes(report.bytes_in)} input. The output is larger because this data did not compress.`
-    : `Output size, share of the ${formatBytes(report.bytes_in)} input.`;
+  const updateMode = state.create.mode === "update";
+  const line = updateMode
+    ? `New and replacement entries written into ${report.destination}. Existing entries not listed in this update were kept.`
+    : bigger
+      ? `Output size, share of the ${formatBytes(report.bytes_in)} input. The output is larger because this data did not compress.`
+      : `Output size, share of the ${formatBytes(report.bytes_in)} input.`;
   return `<div class="result-panel">
-    <p class="result-kicker">${esc(FORMAT_LABEL[report.format] || report.format)} archive written</p>
+    <p class="result-kicker">${esc(FORMAT_LABEL[report.format] || report.format)} archive ${updateMode ? "updated" : "written"}</p>
     <p class="result-big">${(ratio * 100).toFixed(1)}%</p>
     <p class="result-line">${esc(line)}</p>
     <p class="result-line result-dest">${esc(report.destination)}</p>
     ${resultStats([
       { value: `${formatBytes(report.bytes_in)} → ${formatBytes(report.bytes_out)}`, label: "input → output" },
-      { value: `${report.files} files · ${report.dirs} folders`, label: "archived" },
+      { value: `${report.files} files · ${report.dirs} folders`, label: updateMode ? "added or replaced" : "archived" },
       { value: formatMs(report.elapsed_ms), label: "elapsed" },
     ])}
     ${warningNotes(report.warnings)}
     <div class="result-actions">
       <button class="pill pill-primary" type="button" data-action="create-reveal">Reveal archive</button>
-      <button class="pill" type="button" data-action="create-reset">Start another</button>
+      ${updateMode ? '<button class="pill" type="button" data-action="create-reset">Add more</button>' : ""}
+      <button class="pill" type="button" data-action="create-done">Done</button>
     </div>
   </div>`;
 }
 
-function renderJob() {
-  const host = $("#create-job");
-  if (!host) return;
+export function renderDrawer() {
+  if (state.drawer.type !== "create") return;
   const s = state.create;
+  const updateMode = s.mode === "update";
+  app.updateDrawerHeader({
+    eyebrow: updateMode ? "{ Update }" : "{ Add }",
+    title: updateMode ? "Add to archive" : "Compress files",
+  });
+  const host = $("#drawer-body");
+  if (!host) return;
   if (s.status === "idle") {
-    host.innerHTML = createSummaryHtml();
+    host.innerHTML = formHtml();
+    updateIdleDom();
     return;
   }
   if (s.status === "running") {
@@ -244,10 +305,12 @@ function renderJob() {
     const hint =
       p.format === "zpaq"
         ? "libzpaq's JIDAC engine runs in one pass. Progress and the RAM gauge update while it works."
-        : null;
+        : updateMode
+          ? "Krat rebuilds or rewrites the existing archive atomically and keeps the original until the update succeeds."
+          : null;
     host.innerHTML = progressPanelHtml({
       mode: "create",
-      kicker: `Compressing · ${p.label}`,
+      kicker: `${updateMode ? "Updating archive" : "Compressing"} · ${p.label}`,
       progress: s.lastProgress,
       cancelAction: "create-cancel",
       hint,
@@ -255,8 +318,12 @@ function renderJob() {
     if (s.lastProgress) updateProgressUI("create", s.lastProgress);
     return;
   }
+  if (s.status === "batch") {
+    renderBatchCreateDrawer();
+    return;
+  }
   if (s.status === "done" && s.report) {
-    host.innerHTML = createDoneHtml(s.report);
+    host.innerHTML = resultHtml(s.report);
     return;
   }
   if (s.status === "cancelled") {
@@ -264,7 +331,10 @@ function renderJob() {
       label: "Cancelled",
       title: "Compression cancelled.",
       message: "Krat stopped the job and removed any partial archive. Your settings are still here.",
-      actions: [{ action: "create-start", label: "Start again", primary: true }],
+      actions: [
+        { action: "create-start", label: "Start again", primary: true },
+        { action: "create-reset", label: "Back to setup" },
+      ],
     });
     return;
   }
@@ -278,47 +348,21 @@ function renderJob() {
         { action: "create-reset", label: "Back to setup" },
       ],
     });
-    return;
   }
 }
 
-export function render() {
-  renderSources();
-  renderPresets();
-  syncForm();
-  updateHints();
-  updateButton();
-  renderJob();
-  refreshResource();
-}
-
-async function refreshResource() {
-  const s = state.create;
-  const p = PRESETS[s.preset] || PRESETS.balanced;
-  const requestId = ++s.resourceRequest;
-  let res = { compress_mb: 0, extract_mb: 0 };
-  try {
-    res = await getResource(p.format, s.level);
-  } catch {
-    /* keep zeros */
-  }
-  if (requestId !== s.resourceRequest) return;
-  s.resource = res;
-  if (state.view !== "create") return;
-  updateHints();
-  updateButton();
-  renderJob();
-}
-
-export function prefillCreate({ items, preset }) {
+export function prefillCreate({ items = [], preset = null, destination = null, autoStart = false }) {
   const s = state.create;
   cancelModeJob("create");
+  s.mode = "create";
+  s.archivePath = "";
+  s.updateInfo = null;
   s.items = items.slice();
   if (preset && presetAvailable(preset)) s.preset = preset;
   else if (!presetAvailable(s.preset)) s.preset = "balanced";
   s.level = PRESETS[s.preset].defaultLevel;
-  s.destUserEdited = false;
-  s.destination = defaultDestination(s.items, PRESETS[s.preset].ext);
+  s.destUserEdited = Boolean(destination);
+  s.destination = destination || defaultDestination(s.items, PRESETS[s.preset].ext);
   s.password = "";
   s.status = "idle";
   s.report = null;
@@ -326,72 +370,142 @@ export function prefillCreate({ items, preset }) {
   s.jobId = null;
   s.lastProgress = null;
   s.ramForecast = null;
+  s.batch = false;
+  state.createBatch = emptyBatch();
+  app.openDrawer("create");
   refreshResource();
+  if (autoStart) startCreate();
+}
+
+export function prefillUpdate({ items = [] } = {}) {
+  const a = state.archive;
+  const info = a.info;
+  if (!info) {
+    showToast("Open an archive first.");
+    return;
+  }
+  const label = String(info.format_label || "").toLowerCase();
+  if (info.format === "rar") {
+    showToast("RAR archives are read-only in Krat. Extract them or create a new archive instead.");
+    return;
+  }
+  if (info.format === "kgb" && label.includes("legacy")) {
+    showToast("Legacy KGB archives are read-only. Extract them or create a new archive instead.");
+    return;
+  }
+  const preset = FORMAT_PRESET[info.format] || "balanced";
+  if (!presetAvailable(preset)) {
+    showToast("This archive format is not available in this build.");
+    return;
+  }
+  const s = state.create;
+  cancelModeJob("create");
+  s.mode = "update";
+  s.archivePath = a.path;
+  s.updateInfo = info;
+  s.items = uniqueItems([], items);
+  s.preset = preset;
+  s.level = PRESETS[preset].defaultLevel;
+  s.destination = a.path;
+  s.destUserEdited = true;
+  s.password = a.password || "";
+  s.status = "idle";
+  s.report = null;
+  s.error = null;
+  s.jobId = null;
+  s.lastProgress = null;
+  s.ramForecast = null;
+  s.batch = false;
+  state.createBatch = emptyBatch();
+  app.openDrawer("create");
+  refreshResource();
+}
+
+export function selectBatch(checked) {
+  const s = state.create;
+  if (s.status !== "idle") return;
+  s.batch = Boolean(checked);
+  if (state.drawer.type === "create") {
+    renderDrawer();
+    refreshResource();
+  }
 }
 
 export function selectPreset(id) {
   const s = state.create;
   const p = PRESETS[id];
-  if (!p) return;
-  if (p.format === "zpaq" && !state.caps.zpaq) return;
-  if (s.status === "running") {
-    renderPresets();
+  if (!p || s.status !== "idle" || s.mode === "update") return;
+  if (p.format === "zpaq" && !state.caps.zpaq) {
+    if (state.drawer.type === "create") renderDrawer();
     return;
   }
   s.preset = id;
   s.level = p.defaultLevel;
   if (!s.destUserEdited) s.destination = defaultDestination(s.items, p.ext);
-  if (["done", "error", "cancelled"].includes(s.status)) {
-    s.status = "idle";
-    s.report = null;
-    s.error = null;
+  if (state.drawer.type === "create") {
+    updateIdleDom();
+    refreshResource();
   }
-  render();
-  refreshResource();
 }
 
 export function selectLevel(level) {
   const s = state.create;
   const max = (PRESETS[s.preset] || PRESETS.balanced).format === "zpaq" ? 5 : 9;
   s.level = Math.max(0, Math.min(max, Number(level) || 0));
-  if (["done", "error", "cancelled"].includes(s.status)) {
-    s.status = "idle";
-    s.report = null;
-    s.error = null;
+  if (state.drawer.type === "create") {
+    updateIdleDom();
+    refreshResource();
   }
-  updateHints();
-  updateButton();
-  renderJob();
-  refreshResource();
 }
 
 export function setDestination(value) {
   state.create.destination = value;
   state.create.destUserEdited = true;
-  const destEl = document.querySelector("[data-create-summary-dest]");
-  if (destEl) destEl.textContent = value || "No destination yet";
-  updateButton();
+  const destHint = $("#create-dest-hint");
+  if (destHint) destHint.textContent = "";
+  const start = $("#create-start");
+  const block = blocker();
+  if (start) start.disabled = Boolean(block);
+  const blockerEl = $("#create-blocker");
+  if (blockerEl) blockerEl.textContent = block || "";
+}
+
+export function setPassword(value) {
+  state.create.password = value;
 }
 
 async function addItems(incoming) {
   const s = state.create;
-  if (s.status === "running") return;
+  if (isBusy()) return;
   s.items = uniqueItems(s.items, incoming);
+  if (s.items.length <= 1) s.batch = false;
   if (!s.destUserEdited) s.destination = defaultDestination(s.items, PRESETS[s.preset].ext);
   if (["done", "error", "cancelled"].includes(s.status)) {
     s.status = "idle";
     s.report = null;
     s.error = null;
   }
-  render();
+  if (state.drawer.type === "create") renderDrawer();
 }
 
 export async function startCreate() {
-  if (state.create.status === "running") return;
-  const blocker = createBlocker();
-  if (blocker) return;
-  cancelModeJob("create");
   const s = state.create;
+  if (isBusy()) return;
+  if (s.mode === "update") {
+    await startUpdate();
+    return;
+  }
+  const block = blocker();
+  if (block) {
+    if (state.drawer.type !== "create") app.openDrawer("create");
+    else renderDrawer();
+    return;
+  }
+  if (s.batch && s.items.length > 1) {
+    await startBatchCreate();
+    return;
+  }
+  cancelModeJob("create");
   const jobId = newJobId("create");
   s.status = "running";
   s.error = null;
@@ -401,7 +515,10 @@ export async function startCreate() {
   s.ramForecast = s.resource && s.resource.compress_mb ? s.resource.compress_mb : null;
   state.jobModes.set(jobId, "create");
   startRamPolling();
-  if (state.view === "create") render();
+  if (state.drawer.type !== "create") app.openDrawer("create");
+  else renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
   try {
     const request = {
       sources: s.items.map((item) => item.path),
@@ -414,8 +531,69 @@ export async function startCreate() {
     if (s.jobId !== jobId) return;
     s.report = report;
     s.status = "done";
-    if (report.destination && report.destination !== s.destination) {
-      s.destination = report.destination;
+    if (report.destination && report.destination !== s.destination) s.destination = report.destination;
+  } catch (err) {
+    if (s.jobId !== jobId) return;
+    const msg = errorMessage(err);
+    if (isCancelledMessage(msg)) {
+      s.status = "cancelled";
+      s.error = null;
+    } else {
+      s.status = "error";
+      s.error = msg;
+    }
+  } finally {
+    if (s.jobId === jobId) {
+      s.jobId = null;
+      state.jobModes.delete(jobId);
+      maybeStopRamPolling();
+    }
+    if (state.drawer.type === "create") renderDrawer();
+    app.refreshDrawerBusy();
+    app.updateChrome();
+  }
+}
+
+async function startUpdate() {
+  const s = state.create;
+  if (isBusy()) return;
+  const block = blocker();
+  if (block) {
+    if (state.drawer.type !== "create") app.openDrawer("create");
+    else renderDrawer();
+    return;
+  }
+  cancelModeJob("create");
+  const jobId = newJobId("create");
+  s.status = "running";
+  s.error = null;
+  s.report = null;
+  s.jobId = jobId;
+  s.lastProgress = null;
+  s.ramForecast = s.resource && s.resource.compress_mb ? s.resource.compress_mb : null;
+  state.jobModes.set(jobId, "create");
+  startRamPolling();
+  if (state.drawer.type !== "create") app.openDrawer("create");
+  else renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
+  try {
+    const request = {
+      archive: s.archivePath,
+      sources: s.items.map((item) => item.path),
+      preset: s.preset,
+      level: s.level,
+      password: s.password || null,
+      allowSymlinks: false,
+    };
+    const report = await invoke("update_archive_cmd", { request, jobId });
+    if (s.jobId !== jobId) return;
+    s.report = report;
+    s.status = "done";
+    if (report.destination) s.archivePath = report.destination;
+    if (state.archive.path && state.archive.path === s.archivePath) {
+      const archive = await import("./archive.js");
+      await archive.refreshArchive();
     }
   } catch (err) {
     if (s.jobId !== jobId) return;
@@ -433,73 +611,296 @@ export async function startCreate() {
       state.jobModes.delete(jobId);
       maybeStopRamPolling();
     }
-    if (state.view === "create") render();
+    if (state.drawer.type === "create") renderDrawer();
+    app.refreshDrawerBusy();
+    app.updateChrome();
   }
-}
-
-export async function addItemsFromDrop(items) {
-  await addItems(items);
 }
 
 export function cancelCreate() {
   const s = state.create;
+  if (s.status === "batch" && state.createBatch.running) {
+    cancelBatchCreate();
+    return;
+  }
   if (s.status !== "running") return;
   cancelModeJob("create");
   s.status = "cancelled";
   s.error = null;
-  if (state.view === "create") render();
+  if (state.drawer.type === "create") renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
+}
+
+export function resetCreate() {
+  const s = state.create;
+  if (isBusy()) return;
+  s.status = "idle";
+  s.report = null;
+  s.error = null;
+  s.lastProgress = null;
+  state.createBatch = emptyBatch();
+  if (state.drawer.type === "create") {
+    renderDrawer();
+    refreshResource();
+  }
+  app.refreshDrawerBusy();
+  app.updateChrome();
+}
+
+function queueListHtml(tasks) {
+  if (!tasks.length) return "";
+  const marks = { pending: "·", running: ">", done: "✓", failed: "!", cancelled: "×" };
+  return `<div class="queue-list">${tasks
+    .map((task, index) => {
+      const mark = marks[task.status] || "·";
+      let detail = "";
+      if (task.status === "done" && task.report) {
+        detail = `${formatBytes(task.report.bytes_in)} → ${formatBytes(task.report.bytes_out)} (${(task.report.ratio * 100).toFixed(1)}%) · ${task.dest}`;
+      } else if (task.status === "running") {
+        detail = task.dest;
+      }
+      const reveal =
+        task.status === "done" && task.dest
+          ? `<button class="text-btn" type="button" data-action="create-batch-reveal" data-index="${index}">Reveal</button>`
+          : "";
+      return `<div class="queue-item ${esc(task.status)}">
+        <span class="queue-mark" aria-hidden="true">${mark}</span>
+        <div class="queue-body">
+          <span class="queue-label">${esc(task.label)}</span>
+          ${detail ? `<span class="queue-detail">${esc(detail)}</span>` : ""}
+          ${task.error ? `<span class="queue-error">${esc(task.error)}</span>` : ""}
+        </div>
+        ${reveal}
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function renderBatchCreateDrawer() {
+  if (state.drawer.type !== "create") return;
+  const host = $("#drawer-body");
+  if (!host) return;
+  const s = state.create;
+  const batch = state.createBatch;
+  const tasks = batch.tasks;
+  const preset = PRESETS[batch.preset] || PRESETS.balanced;
+  if (batch.running) {
+    app.updateDrawerHeader({ eyebrow: "{ Add }", title: "Creating archives" });
+    const task = tasks[batch.index] || tasks[0];
+    const zpaq = preset.format === "zpaq";
+    host.innerHTML =
+      progressPanelHtml({
+        mode: "create",
+        kicker: `Creating ${batch.index + 1} of ${tasks.length} · ${task ? task.label : ""}`,
+        progress: s.lastProgress,
+        cancelAction: "create-cancel",
+        hint: zpaq ? "libzpaq's JIDAC engine runs in one pass per archive. Cancel stops the batch and removes the partial archive." : "Cancel stops the batch and removes the partial archive in progress.",
+      }) + queueListHtml(tasks);
+    if (s.lastProgress) updateProgressUI("create", s.lastProgress);
+    return;
+  }
+  app.updateDrawerHeader({ eyebrow: "{ Add }", title: "Batch compression" });
+  const done = tasks.filter((task) => task.status === "done");
+  const failed = tasks.filter((task) => task.status === "failed");
+  const totalIn = done.reduce((sum, task) => sum + ((task.report && task.report.bytes_in) || 0), 0);
+  const totalOut = done.reduce((sum, task) => sum + ((task.report && task.report.bytes_out) || 0), 0);
+  const ratio = totalIn > 0 ? totalOut / totalIn : 0;
+  const lastDone = [...tasks].reverse().find((task) => task.status === "done" && task.dest);
+  host.innerHTML = `<div class="result-panel">
+    <p class="result-kicker">${failed.length ? "Batch compression finished with problems" : "Batch compression complete"}</p>
+    <p class="result-big">${(ratio * 100).toFixed(1)}%</p>
+    <p class="result-line">${done.length} of ${tasks.length} archives written. Output size, share of the ${formatBytes(totalIn)} input.${failed.length ? " Failed archives are listed below." : ""}</p>
+    ${resultStats([
+      { value: `${done.length} of ${tasks.length}`, label: "archives written" },
+      { value: `${formatBytes(totalIn)} → ${formatBytes(totalOut)}`, label: "input → output" },
+      { value: `${failed.length}`, label: "failed" },
+    ])}
+    ${queueListHtml(tasks)}
+    <div class="result-actions">
+      ${lastDone ? '<button class="pill pill-primary" type="button" data-action="create-batch-reveal-last">Reveal last archive</button>' : ""}
+      <button class="pill" type="button" data-action="create-batch-done">Done</button>
+    </div>
+  </div>`;
+}
+
+async function startBatchCreate() {
+  const s = state.create;
+  if (isBusy()) return;
+  const p = PRESETS[s.preset] || PRESETS.balanced;
+  if (!presetAvailable(s.preset)) return;
+  cancelModeJob("create");
+  const tasks = s.items.map((item) => ({
+    label: basename(item.path),
+    source: item.path,
+    dest: defaultDestination([item], p.ext),
+    status: "pending",
+    report: null,
+    error: null,
+  }));
+  state.createBatch = {
+    tasks,
+    index: -1,
+    running: true,
+    finished: false,
+    cancelled: false,
+    preset: s.preset,
+    level: s.level,
+    password: s.password,
+    resource: s.resource,
+  };
+  s.status = "batch";
+  s.error = null;
+  s.report = null;
+  s.lastProgress = null;
+  s.ramForecast = s.resource && s.resource.compress_mb ? s.resource.compress_mb : null;
+  if (state.drawer.type !== "create") app.openDrawer("create");
+  else renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
+  await runCreateBatchNext();
+}
+
+function finishCreateBatch() {
+  const s = state.create;
+  state.createBatch.running = false;
+  state.createBatch.finished = true;
+  s.status = "batch";
+  s.jobId = null;
+  s.lastProgress = null;
+  if (state.drawer.type === "create") renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
+}
+
+async function runCreateBatchNext() {
+  const s = state.create;
+  const batch = state.createBatch;
+  if (batch.cancelled) {
+    finishCreateBatch();
+    return;
+  }
+  const nextIndex = batch.index + 1;
+  if (nextIndex >= batch.tasks.length) {
+    finishCreateBatch();
+    return;
+  }
+  batch.index = nextIndex;
+  const task = batch.tasks[nextIndex];
+  task.status = "running";
+  task.error = null;
+  const jobId = newJobId("create");
+  s.jobId = jobId;
+  s.lastProgress = null;
+  state.jobModes.set(jobId, "create");
+  startRamPolling();
+  if (state.drawer.type !== "create") app.openDrawer("create");
+  else renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
+  try {
+    const request = {
+      sources: [task.source],
+      destination: task.dest,
+      preset: batch.preset,
+      level: batch.level,
+      password: batch.password || null,
+    };
+    const report = await invoke("create_archive_cmd", { request, jobId });
+    if (batch.cancelled) {
+      task.status = "cancelled";
+    } else {
+      task.status = "done";
+      task.report = report;
+      if (report.destination) task.dest = report.destination;
+    }
+  } catch (err) {
+    const msg = errorMessage(err);
+    if (batch.cancelled || isCancelledMessage(msg)) {
+      task.status = "cancelled";
+    } else {
+      task.status = "failed";
+      task.error = msg;
+    }
+  } finally {
+    state.jobModes.delete(jobId);
+    maybeStopRamPolling();
+    if (s.jobId === jobId) s.jobId = null;
+  }
+  if (batch.cancelled) {
+    finishCreateBatch();
+    return;
+  }
+  await runCreateBatchNext();
+}
+
+function cancelBatchCreate() {
+  const s = state.create;
+  const batch = state.createBatch;
+  if (!batch.running) return;
+  batch.cancelled = true;
+  batch.running = false;
+  batch.finished = true;
+  if (s.jobId) cancelModeJob("create");
+  for (const task of batch.tasks) {
+    if (task.status === "running" || task.status === "pending") task.status = "cancelled";
+  }
+  s.jobId = null;
+  s.lastProgress = null;
+  s.status = "batch";
+  if (state.drawer.type === "create") renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
 }
 
 export const actions = {
   "create-add-files": async () => {
-    const paths = await invoke("pick_files");
+    const startDir = state.create.items.length ? dirname(state.create.items[0].path) : state.browser.path || null;
+    const paths = await pickFiles(startDir);
     if (paths && paths.length) await addItems(paths.map((path) => ({ path, kind: "file" })));
   },
   "create-add-folder": async () => {
-    const path = await invoke("pick_folder");
+    const startDir = state.create.items.length ? dirname(state.create.items[0].path) : state.browser.path || null;
+    const path = await pickFolder(startDir);
     if (path) await addItems([{ path, kind: "folder" }]);
   },
   "create-clear": () => {
     const s = state.create;
-    if (s.status === "running") return;
+    if (isBusy()) return;
     s.items = [];
+    s.batch = false;
     if (!s.destUserEdited) s.destination = "";
     if (["done", "error", "cancelled"].includes(s.status)) {
       s.status = "idle";
       s.report = null;
       s.error = null;
     }
-    render();
+    if (state.drawer.type === "create") renderDrawer();
   },
   "create-remove": (el) => {
     const s = state.create;
-    if (s.status === "running") return;
+    if (isBusy()) return;
     const index = Number(el.dataset.index);
     if (Number.isInteger(index) && index >= 0) s.items.splice(index, 1);
+    if (s.items.length <= 1) s.batch = false;
     if (!s.destUserEdited) s.destination = defaultDestination(s.items, PRESETS[s.preset].ext);
-    if (["done", "error", "cancelled"].includes(s.status)) {
-      s.status = "idle";
-      s.report = null;
-      s.error = null;
-    }
-    render();
+    if (state.drawer.type === "create") renderDrawer();
   },
   "create-pick-dest": async () => {
     const s = state.create;
-    if (s.status === "running") return;
+    if (isBusy()) return;
     const p = PRESETS[s.preset] || PRESETS.balanced;
     const suggestion = s.destination || defaultDestination(s.items, p.ext);
     const defaultName = suggestion ? basename(suggestion) : `archive.${p.ext}`;
-    const path = await invoke("pick_save", { defaultName, extension: p.ext });
+    const startDir = suggestion ? dirname(suggestion) : state.browser.path || null;
+    const path = await pickSave(defaultName, p.ext, startDir);
     if (path) {
       s.destination = path;
       s.destUserEdited = true;
-      if (["done", "error", "cancelled"].includes(s.status)) {
-        s.status = "idle";
-        s.report = null;
-        s.error = null;
+      if (state.drawer.type === "create") {
+        renderDrawer();
+        refreshResource();
       }
-      render();
     }
   },
   "create-start": () => startCreate(),
@@ -508,13 +909,40 @@ export const actions = {
     const dest = state.create.report && state.create.report.destination;
     if (dest) revealPath(dest);
   },
-  "create-reset": () => {
+  "create-done": async () => {
+    if (state.create.status === "running") return;
+    app.closeDrawer();
+    if (!state.archive.path) {
+      const browser = await import("./browser.js");
+      await browser.refreshBrowser();
+    }
+  },
+  "create-reset": () => resetCreate(),
+  "create-batch-reveal": (el) => {
+    const index = Number(el.dataset.index);
+    const task = state.createBatch.tasks[index];
+    if (task && task.dest) revealPath(task.dest);
+  },
+  "create-batch-reveal-last": () => {
+    const task = [...state.createBatch.tasks].reverse().find((item) => item.status === "done" && item.dest);
+    if (task) revealPath(task.dest);
+  },
+  "create-batch-done": async () => {
+    if (state.createBatch.running) return;
     const s = state.create;
-    if (s.status === "running") return;
+    state.createBatch = emptyBatch();
     s.status = "idle";
     s.report = null;
     s.error = null;
-    render();
-    refreshResource();
+    s.lastProgress = null;
+    s.batch = false;
+    app.closeDrawer();
+    if (!state.archive.path) {
+      const browser = await import("./browser.js");
+      await browser.refreshBrowser();
+    }
+    app.updateChrome();
   },
+  "archive-add": () => prefillUpdate({ items: [] }),
+  "new-archive": () => prefillCreate({ items: [], preset: (PRESETS[state.prefs.defaultPreset] && presetAvailable(state.prefs.defaultPreset) ? state.prefs.defaultPreset : "balanced") }),
 };

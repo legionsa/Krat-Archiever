@@ -1,8 +1,11 @@
 #![forbid(unsafe_code)]
 
 pub mod kgb;
+pub mod preview;
 pub mod rar;
+pub mod split;
 pub mod sevenz;
+pub mod update;
 mod util;
 pub mod zip;
 #[cfg(feature = "zpaq")]
@@ -12,12 +15,18 @@ use std::path::Path;
 
 use krat_core::{
     ArchiveInfo, ArchiveReader, CancelToken, CreateOptions, CreateReport, ExtractOptions,
-    ExtractReport, Format, KgbFlavor, KratError, OpenOptions, ProgressSink, Result, TestReport,
+    ExtractReport, Format, KgbFlavor, OpenOptions, ProgressSink, Result, TestReport,
 };
 
-pub use kgb::KgbArchive;
+pub use kgb::{KgbArchive, KgbLegacyArchive};
+pub use preview::{preview_entry, PreviewData};
 pub use rar::RarReader;
+pub use split::{
+    is_split, join_split, looks_like_split_part, open_split_archive, split_archive, split_parts_for,
+    SplitArchiveReader, SplitOptions,
+};
 pub use sevenz::SevenZReader;
+pub use update::{update_archive, UpdateOptions};
 pub use zip::ZipReader;
 #[cfg(feature = "zpaq")]
 pub use zpaq::ZpaqArchive;
@@ -90,7 +99,7 @@ fn open_zpaq(path: &Path, options: OpenOptions) -> Result<Box<dyn ArchiveReader>
 
 #[cfg(not(feature = "zpaq"))]
 fn open_zpaq(_path: &Path, _options: OpenOptions) -> Result<Box<dyn ArchiveReader>> {
-    Err(KratError::UnsupportedFeature(
+    Err(krat_core::KratError::UnsupportedFeature(
         "ZPAQ support is an optional Cargo feature; rebuild with `--features zpaq`".into(),
     ))
 }
@@ -110,12 +119,15 @@ fn create_zpaq_dispatch(
     _progress: &ProgressSink,
     _cancel: &CancelToken,
 ) -> Result<CreateReport> {
-    Err(KratError::UnsupportedFeature(
+    Err(krat_core::KratError::UnsupportedFeature(
         "ZPAQ support is an optional Cargo feature; rebuild with `--features zpaq`".into(),
     ))
 }
 
-pub fn open_archive(path: &Path, options: OpenOptions) -> Result<Box<dyn ArchiveReader>> {
+fn open_archive_source(
+    path: &Path,
+    options: OpenOptions,
+) -> Result<Box<dyn ArchiveReader>> {
     let detection = krat_core::sniff(path)?;
     match detection.format {
         Format::Zip => Ok(Box::new(ZipReader::open(path, options)?)),
@@ -123,12 +135,25 @@ pub fn open_archive(path: &Path, options: OpenOptions) -> Result<Box<dyn Archive
         Format::Rar => Ok(Box::new(RarReader::open(path, options)?)),
         Format::Kgb => match detection.kgb_flavor {
             Some(KgbFlavor::Krat) => Ok(Box::new(KgbArchive::open(path, options)?)),
-            _ => Err(KratError::UnsupportedFeature(
-                "this is a legacy 2006-era KGB/PAQ6 archive (KGB_arch / KGB2). Bit-exact legacy PAQ6 decoding is not implemented in this build; extract it with the original KGB Archiver and re-pack with Krat if you want a modern .kgb.".into(),
-            )),
+            _ => Ok(Box::new(KgbLegacyArchive::open(path, options)?)),
         },
         Format::Zpaq => open_zpaq(path, options),
     }
+}
+
+pub fn open_archive(path: &Path, options: OpenOptions) -> Result<Box<dyn ArchiveReader>> {
+    if split::split_parts_for(path).is_some() {
+        return split::open_split_archive(path, options, open_archive_source);
+    }
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        if ext.len() >= 3 && ext.chars().all(|c| c.is_ascii_digit()) && ext != "001" {
+            return Err(krat_core::KratError::Other(format!(
+                "{} is part {ext} of a split archive; open the .001 file instead",
+                path.display()
+            )));
+        }
+    }
+    open_archive_source(path, options)
 }
 
 pub fn open_with_password(path: &Path, password: Option<String>) -> Result<Box<dyn ArchiveReader>> {

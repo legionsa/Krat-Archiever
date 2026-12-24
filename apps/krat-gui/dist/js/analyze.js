@@ -1,17 +1,19 @@
 import {
   $,
   state,
+  app,
   PRESETS,
   esc,
   formatBytes,
   formatMs,
+  basename,
+  dirname,
   errorMessage,
   isCancelledMessage,
   newJobId,
   uniqueItems,
-  nav,
 } from "./util.js";
-import { invoke } from "./bridge.js";
+import { invoke, pickFiles, pickFolder } from "./bridge.js";
 import { emptyStateHtml, errorPanelHtml, warningNotes } from "./ui.js";
 import {
   cancelModeJob,
@@ -26,32 +28,28 @@ function presetAvailable(id) {
   return Boolean(preset) && !(preset.format === "zpaq" && !state.caps.zpaq);
 }
 
-function renderSources() {
-  const host = $("#analyze-sources");
-  if (!host) return;
-  if (!state.analyze.items.length) {
-    host.innerHTML = `<p class="empty-sources">No files or folders yet. Add files, add a folder, or drop them here.</p>`;
-    return;
+export function isBusy() {
+  return state.analyze.status === "analyzing";
+}
+
+function sourcesHtml() {
+  const items = state.analyze.items;
+  if (!items.length) {
+    return `<p class="empty-sources">Nothing selected. Add files or a folder to measure.</p>`;
   }
-  host.innerHTML = state.analyze.items
+  return `<div class="sources-list">${items
     .map((item, index) => {
       const kind = item.kind === "folder" ? "Folder" : "File";
       return `<div class="source-row">
         <span class="source-kind">${esc(kind)}</span>
         <span class="source-path">${esc(item.path)}</span>
-        <button class="icon-btn" type="button" data-action="analyze-remove" data-index="${index}" aria-label="Remove ${esc(basenameOf(item.path))}">×</button>
+        <button class="icon-btn" type="button" data-action="analyze-remove" data-index="${index}" aria-label="Remove ${esc(basename(item.path))}">×</button>
       </div>`;
     })
-    .join("");
+    .join("")}</div>`;
 }
 
-function basenameOf(path) {
-  const clean = String(path).replace(/[\\/]+$/, "");
-  const parts = clean.split(/[\\/]/);
-  return parts[parts.length - 1] || clean;
-}
-
-function analyzePresetRow(est, selected) {
+function presetRowHtml(est, selected) {
   const preset = PRESETS[est.preset] || PRESETS.balanced;
   const unavailable = preset.format === "zpaq" && !state.caps.zpaq;
   const isSelected = est.preset === selected && !unavailable;
@@ -62,10 +60,10 @@ function analyzePresetRow(est, selected) {
       <span class="preset-name">${esc(est.label || preset.label)}${est.recommended ? ' <span class="preset-rec">Recommended</span>' : ""}${unavailable ? ' <span class="preset-unavailable">Unavailable in this build</span>' : ""}</span>
       <span class="preset-tagline">${esc(est.tagline || preset.tagline)}</span>
       <span class="preset-speedline">${esc(est.speed || preset.speed)}</span>
-    </span>
-    <span class="preset-figures">
-      <span class="preset-est"><strong>${formatBytes(est.estimated_bytes)}</strong><span>${(Number(est.estimated_ratio) * 100).toFixed(1)}% of input</span></span>
-      <span class="preset-ram"><span>Pack <strong>${Math.round(est.compress_ram_mb)} MB</strong></span><span>Unpack <strong>${Math.round(est.extract_ram_mb)} MB</strong></span></span>
+      <span class="preset-figures">
+        <span class="preset-est"><strong>${formatBytes(est.estimated_bytes)}</strong><span>${(Number(est.estimated_ratio) * 100).toFixed(1)}% of input</span></span>
+        <span class="preset-ram"><span>Pack <strong>${Math.round(est.compress_ram_mb)} MB</strong></span><span>Unpack <strong>${Math.round(est.extract_ram_mb)} MB</strong></span></span>
+      </span>
     </span>
   </label>`;
 }
@@ -74,7 +72,7 @@ function reportHtml(report) {
   let selected = state.analyze.selectedPreset || report.recommended || "balanced";
   if (!presetAvailable(selected)) selected = "balanced";
   const selectedInfo = PRESETS[selected] || PRESETS.balanced;
-  const rows = (report.estimates || []).map((est) => analyzePresetRow(est, selected)).join("");
+  const rows = (report.estimates || []).map((est) => presetRowHtml(est, selected)).join("");
   return `<div class="report">
     <div class="tier-block">
       <p class="tier-kicker">Compressibility</p>
@@ -87,49 +85,48 @@ function reportHtml(report) {
       <div class="stat" role="listitem"><p class="stat-value">${(Number(report.dedup_ratio) * 100).toFixed(0)}%</p><p class="stat-label">Duplicate content, rolling-hash estimate</p></div>
       <div class="stat" role="listitem"><p class="stat-value">${formatBytes(report.unique_bytes_estimate)}</p><p class="stat-label">Unique data, estimated</p></div>
     </div>
-    <p class="field-hint">${Number(report.files)} files, ${Number(report.dirs)} folders, ${formatBytes(report.total_bytes)} total. Sampled ${formatBytes(report.sampled_bytes)} in ${formatMs(report.elapsed_ms)}.</p>
+    <div class="summary-line"><span><strong>${Number(report.files)}</strong> files</span><span><strong>${Number(report.dirs)}</strong> folders</span><span><strong>${formatBytes(report.total_bytes)}</strong> total</span><span>sampled <strong>${formatBytes(report.sampled_bytes)}</strong> in ${formatMs(report.elapsed_ms)}</span></div>
     ${warningNotes(report.warnings)}
     <div class="tier-block">
       <p class="tier-kicker">Recommendation</p>
       <p class="tier-detail">${esc(report.recommendation)}</p>
+      <div class="report-actions">
+        <button class="pill pill-primary" type="button" data-action="analyze-use-recommended">Use recommended: ${esc((PRESETS[report.recommended] || PRESETS.balanced).label)}</button>
+        <span class="field-hint">One click applies the recommended preset and opens the compressor with these sources.</span>
+      </div>
     </div>
     <fieldset class="preset-fieldset">
-      <legend class="panel-title">Preset forecast</legend>
+      <legend class="field-label">Preset forecast</legend>
       <p class="field-hint preset-hint">Estimated output size and peak RAM per direction, at each preset's default level.</p>
       <div class="preset-list">${rows}</div>
     </fieldset>
-    <div class="report-actions">
+    <div class="form-actions">
       <button class="pill pill-primary" type="button" data-action="analyze-create">Create ${esc(selectedInfo.label)} archive</button>
-      <span class="field-hint">Nothing is compressed until you press Start in the Create view.</span>
+      <span class="field-hint">Nothing is compressed until you press Start in the compressor.</span>
     </div>
   </div>`;
 }
 
-function renderOutput() {
-  const host = $("#analyze-output");
-  if (!host) return;
+function reportBody() {
   const s = state.analyze;
   if (s.status === "analyzing") {
-    host.innerHTML = progressPanelHtml({
+    return progressPanelHtml({
       mode: "analyze",
       kicker: "Analyzing sources",
       progress: s.lastProgress,
       cancelAction: "analyze-cancel",
     });
-    if (s.lastProgress) updateProgressUI("analyze", s.lastProgress);
-    return;
   }
   if (s.status === "cancelled") {
-    host.innerHTML = emptyStateHtml({
-      eyebrow: "{ Stopped }",
+    return errorPanelHtml({
+      label: "Cancelled",
       title: "Analysis cancelled.",
-      text: "No files were touched. Run it again whenever you are ready.",
+      message: "No files were touched. Run it again whenever you are ready.",
       actions: [{ action: "analyze-rerun", label: "Analyze again", primary: true }],
     });
-    return;
   }
   if (s.status === "error") {
-    host.innerHTML = errorPanelHtml({
+    return errorPanelHtml({
       label: "Analysis failed",
       title: "Krat could not read those sources.",
       message: s.error || "Unknown error",
@@ -138,31 +135,38 @@ function renderOutput() {
         { action: "analyze-add-folder", label: "Add a folder" },
       ],
     });
-    return;
   }
   if (s.status === "done" && s.report) {
-    host.innerHTML = reportHtml(s.report);
-    return;
+    return reportHtml(s.report);
   }
-  host.innerHTML = emptyStateHtml({
+  return emptyStateHtml({
     eyebrow: "{ Waiting for sources }",
     title: "Point Krat at a folder.",
-    text: "Krat samples up to 64 MB of your data to measure order-0 and order-1 entropy, estimate duplicate content, and forecast output size and peak RAM for every preset. Most folders answer in under a second.",
-    actions: [
-      { action: "analyze-add-folder", label: "Choose a folder", primary: true },
-      { action: "analyze-add-files", label: "Add files" },
-    ],
+    text: "Krat samples up to 64 MB to measure entropy, estimate duplicate content and forecast output size and peak RAM for every preset.",
+    actions: [{ action: "analyze-add-folder", label: "Add a folder", primary: true }],
   });
 }
 
-export function render() {
-  renderSources();
-  renderOutput();
-}
-
-export async function addItems(incoming) {
-  state.analyze.items = uniqueItems(state.analyze.items, incoming);
-  await run();
+export function renderDrawer() {
+  if (state.drawer.type !== "analyze") return;
+  app.updateDrawerHeader({ eyebrow: "{ Measure first }", title: "Analyzer" });
+  const host = $("#drawer-body");
+  if (!host) return;
+  host.innerHTML = `<div class="field-block">
+      <div class="panel-head">
+        <span class="field-label">Sources</span>
+        <div class="panel-actions">
+          <button class="pill pill-sm" type="button" data-action="analyze-add-files">Add files</button>
+          <button class="pill pill-sm" type="button" data-action="analyze-add-folder">Add folder</button>
+          <button class="text-btn" type="button" data-action="analyze-clear">Clear</button>
+        </div>
+      </div>
+      ${sourcesHtml()}
+    </div>
+    <hr class="hairline">
+    <div id="analyze-report">${reportBody()}</div>`;
+  const s = state.analyze;
+  if (s.status === "analyzing" && s.lastProgress) updateProgressUI("analyze", s.lastProgress);
 }
 
 export async function run() {
@@ -175,7 +179,8 @@ export async function run() {
   s.ramForecast = null;
   if (!s.items.length) {
     s.status = "idle";
-    if (state.view === "analyze") render();
+    if (state.drawer.type === "analyze") renderDrawer();
+    app.refreshDrawerBusy();
     return;
   }
   const jobId = newJobId("analyze");
@@ -183,7 +188,9 @@ export async function run() {
   s.jobId = jobId;
   state.jobModes.set(jobId, "analyze");
   startRamPolling();
-  if (state.view === "analyze") render();
+  if (state.drawer.type === "analyze") renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
   try {
     const report = await invoke("analyze_paths_cmd", {
       paths: s.items.map((item) => item.path),
@@ -209,25 +216,58 @@ export async function run() {
       state.jobModes.delete(jobId);
       maybeStopRamPolling();
     }
-    if (state.view === "analyze") render();
+    if (state.drawer.type === "analyze") renderDrawer();
+    app.refreshDrawerBusy();
+    app.updateChrome();
   }
 }
 
+export function openAnalyzer(items) {
+  const s = state.analyze;
+  cancelModeJob("analyze");
+  s.items = items.slice();
+  s.report = null;
+  s.status = "idle";
+  s.error = null;
+  s.selectedPreset = null;
+  s.lastProgress = null;
+  s.ramForecast = null;
+  app.openDrawer("analyze");
+  run();
+}
+
 export function selectPreset(id) {
-  if (!presetAvailable(id)) return;
+  if (!presetAvailable(id)) {
+    if (state.drawer.type === "analyze") renderDrawer();
+    return;
+  }
   state.analyze.selectedPreset = id;
-  if (state.view === "analyze") renderOutput();
+  if (state.drawer.type === "analyze") renderDrawer();
+}
+
+async function addItems(incoming) {
+  state.analyze.items = uniqueItems(state.analyze.items, incoming);
+  await run();
+}
+
+export function cancelAnalyze() {
+  cancelModeJob("analyze");
+  state.analyze.status = "cancelled";
+  state.analyze.error = null;
+  if (state.drawer.type === "analyze") renderDrawer();
+  app.refreshDrawerBusy();
+  app.updateChrome();
 }
 
 export const actions = {
   "analyze-add-files": async () => {
-    const paths = await invoke("pick_files");
-    if (paths && paths.length) {
-      await addItems(paths.map((path) => ({ path, kind: "file" })));
-    }
+    const startDir = state.analyze.items.length ? dirname(state.analyze.items[0].path) : state.browser.path || null;
+    const paths = await pickFiles(startDir);
+    if (paths && paths.length) await addItems(paths.map((path) => ({ path, kind: "file" })));
   },
   "analyze-add-folder": async () => {
-    const path = await invoke("pick_folder");
+    const startDir = state.analyze.items.length ? dirname(state.analyze.items[0].path) : state.browser.path || null;
+    const path = await pickFolder(startDir);
     if (path) await addItems([{ path, kind: "folder" }]);
   },
   "analyze-clear": () => {
@@ -239,30 +279,35 @@ export const actions = {
     s.error = null;
     s.selectedPreset = null;
     s.lastProgress = null;
-    if (state.view === "analyze") render();
+    if (state.drawer.type === "analyze") renderDrawer();
+    app.refreshDrawerBusy();
   },
   "analyze-remove": async (el) => {
-    const index = Number(el.dataset.index);
     cancelModeJob("analyze");
+    const index = Number(el.dataset.index);
     if (Number.isInteger(index) && index >= 0) state.analyze.items.splice(index, 1);
     await run();
   },
-  "analyze-rerun": async () => {
-    await run();
-  },
-  "analyze-cancel": () => {
+  "analyze-rerun": () => run(),
+  "analyze-cancel": () => cancelAnalyze(),
+  "analyze-use-recommended": async () => {
+    const s = state.analyze;
+    if (!s.items.length) return;
+    let recommended = (s.report && s.report.recommended) || "balanced";
+    if (!presetAvailable(recommended)) recommended = "balanced";
     cancelModeJob("analyze");
-    state.analyze.status = "cancelled";
-    state.analyze.error = null;
-    if (state.view === "analyze") render();
+    const create = await import("./create.js");
+    create.prefillCreate({ items: s.items.slice(), preset: recommended });
+    app.updateChrome();
   },
   "analyze-create": async () => {
     const s = state.analyze;
     if (!s.items.length) return;
     let selected = s.selectedPreset || (s.report && s.report.recommended) || "balanced";
     if (!presetAvailable(selected)) selected = "balanced";
-    const { prefillCreate } = await import("./create.js");
-    prefillCreate({ items: s.items.slice(), preset: selected });
-    nav.go("create");
+    cancelModeJob("analyze");
+    const create = await import("./create.js");
+    create.prefillCreate({ items: s.items.slice(), preset: selected });
+    app.updateChrome();
   },
 };

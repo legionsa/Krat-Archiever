@@ -7,14 +7,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use krat_core::{
-    prepare_output_path, sanitize_entry_path, system_time_to_unix, ArchiveInfo, BombGuard,
-    CancelToken, CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format,
-    KratError, OpenOptions, ProgressReporter, ProgressSink, Result, SecurityLimits, StagedFile,
-    TestReport,
+    sanitize_entry_path, system_time_to_unix, ArchiveInfo, BombGuard, CancelToken, CreateOptions,
+    CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format, KratError, OpenOptions,
+    ProgressReporter, ProgressSink, Result, SecurityLimits, StagedFile, TestReport,
 };
 use rarchive::{Archive, Entry as RarEntry, Sink};
 
-use crate::util::{ensure_directory, is_wanted};
+use crate::util::{
+    ensure_directory, is_wanted, resolve_conflict_target, ConflictOutcome, ConflictPolicy,
+};
 
 fn map_rar_err(err: rarchive::Error) -> KratError {
     match err {
@@ -195,7 +196,7 @@ impl RarReader {
         let shared = Arc::new(RarShared {
             dest: options.dest.clone(),
             selection: selection_owned,
-            overwrite: options.overwrite,
+            conflict: options.effective_conflict(),
             allow_symlinks: options.limits.allow_symlinks,
             guard: Mutex::new(guard),
             cancel: cancel.clone(),
@@ -308,7 +309,7 @@ pub fn create_rar(
 struct RarShared {
     dest: PathBuf,
     selection: Option<HashSet<String>>,
-    overwrite: bool,
+    conflict: ConflictPolicy,
     allow_symlinks: bool,
     guard: Mutex<BombGuard>,
     cancel: CancelToken,
@@ -405,6 +406,16 @@ impl Sink for RarSink {
             self.shared.entries_skipped.fetch_add(1, Ordering::Relaxed);
             return Ok(false);
         }
+        let policy = self.shared.conflict;
+        let target = match resolve_conflict_target(&self.shared.dest, &entry.name, policy)
+            .map_err(|e| io::Error::other(e.to_string()))?
+        {
+            ConflictOutcome::Skip => {
+                self.shared.entries_skipped.fetch_add(1, Ordering::Relaxed);
+                return Ok(false);
+            }
+            ConflictOutcome::Use(path) => path,
+        };
         let result = (|| -> Result<StagedFile> {
             sanitize_entry_path(&entry.name).map_err(|e| match e {
                 KratError::UnsafePath(msg) => {
@@ -412,8 +423,7 @@ impl Sink for RarSink {
                 }
                 other => other,
             })?;
-            let target = prepare_output_path(&self.shared.dest, &entry.name)?;
-            StagedFile::create(&target, self.shared.overwrite)
+            Ok(StagedFile::create(&target, true)?)
         })();
         match result {
             Ok(staged) => {

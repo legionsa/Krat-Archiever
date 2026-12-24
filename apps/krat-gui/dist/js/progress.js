@@ -122,7 +122,7 @@ export function onProgressEvent(payload) {
   if (!mode) return;
   if (!state[mode] || state[mode].jobId !== payload.job_id) return;
   state[mode].lastProgress = payload;
-  if (state.view === mode) updateProgressUI(mode, payload);
+  if (state.drawer.type === mode) updateProgressUI(mode, payload);
 }
 
 async function pollRamOnce() {
@@ -130,7 +130,7 @@ async function pollRamOnce() {
     const bytes = await invoke("process_memory");
     state.ramRss = Number(bytes) || 0;
     for (const mode of state.jobModes.values()) {
-      if (state.view === mode) updateRamGauge(mode);
+      if (state.drawer.type === mode) updateRamGauge(mode);
     }
   } catch {
     /* memory reading is best effort */

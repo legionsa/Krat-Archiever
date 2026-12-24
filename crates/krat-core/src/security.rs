@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{KratError, Result};
-use crate::model::{EntryMeta, SecurityLimits};
+use crate::model::{ConflictPolicy, EntryMeta, SecurityLimits};
 
 fn has_drive_prefix(part: &str) -> bool {
     let bytes = part.as_bytes();
@@ -77,6 +77,67 @@ pub fn prepare_output_path(root: &Path, archive_name: &str) -> Result<PathBuf> {
         )));
     }
     Ok(target)
+}
+
+/// Resolve where an extracted file or symlink should be written when the
+/// destination already exists. Returns `Ok(None)` when the entry should be
+/// skipped under [`ConflictPolicy::Skip`], or the concrete path to write
+/// (with a numbered suffix for [`ConflictPolicy::Rename`]).
+pub fn resolve_conflict_target(
+    dest: &Path,
+    archive_path: &str,
+    policy: ConflictPolicy,
+) -> Result<Option<PathBuf>> {
+    let target = prepare_output_path(dest, archive_path)?;
+    match fs::symlink_metadata(&target) {
+        Ok(meta) if meta.file_type().is_symlink() || meta.is_dir() => match policy {
+            ConflictPolicy::Skip => Ok(None),
+            ConflictPolicy::Rename => Ok(Some(rename_conflict_target(&target)?)),
+            ConflictPolicy::Overwrite if meta.is_dir() => Err(KratError::Io(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{} is an existing directory", target.display()),
+            ))),
+            ConflictPolicy::Overwrite => Ok(Some(target)),
+        },
+        Ok(_) => match policy {
+            ConflictPolicy::Skip => Ok(None),
+            ConflictPolicy::Rename => Ok(Some(rename_conflict_target(&target)?)),
+            ConflictPolicy::Overwrite => Ok(Some(target)),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Some(target)),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn rename_conflict_target(target: &Path) -> Result<PathBuf> {
+    let parent = target.parent().ok_or_else(|| {
+        KratError::UnsafePath(format!("{} has no parent directory", target.display()))
+    })?;
+    let file_name = target.file_name().ok_or_else(|| {
+        KratError::UnsafePath(format!("{} has no file name", target.display()))
+    })?;
+    let name = file_name.to_string_lossy().to_string();
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 => (&name[..dot], &name[dot..]),
+        _ => (name.as_str(), ""),
+    };
+    for attempt in 1..=10_000u64 {
+        let candidate = if ext.is_empty() {
+            format!("{} ({attempt})", stem)
+        } else {
+            format!("{} ({attempt}){}", stem, ext)
+        };
+        let candidate_path = parent.join(&candidate);
+        match fs::symlink_metadata(&candidate_path) {
+            Ok(_) => continue,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(candidate_path),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(KratError::Other(format!(
+        "could not find a non-conflicting name for {} after 10000 attempts",
+        target.display()
+    )))
 }
 
 pub fn validate_symlink_target(entry_name: &str, target: &str) -> Result<()> {

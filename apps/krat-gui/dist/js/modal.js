@@ -58,14 +58,20 @@ export function submitModal() {
   closeModal(value);
 }
 
-export function trapModalFocus(event) {
-  if (event.key !== "Tab") return;
-  const modal = $("#modal-root .modal");
-  if (!modal) return;
-  const focusables = $$('input:not([disabled]), button:not([disabled])', modal);
+export function trapFocus(event, container) {
+  if (event.key !== "Tab" || !container) return;
+  const focusables = $$(
+    'a[href], input:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), button:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])',
+    container
+  ).filter((el) => el.offsetParent !== null || el === document.activeElement);
   if (!focusables.length) return;
   const first = focusables[0];
   const last = focusables[focusables.length - 1];
+  if (!container.contains(document.activeElement)) {
+    event.preventDefault();
+    first.focus();
+    return;
+  }
   if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
     last.focus();
@@ -73,6 +79,10 @@ export function trapModalFocus(event) {
     event.preventDefault();
     first.focus();
   }
+}
+
+export function trapModalFocus(event) {
+  trapFocus(event, $("#modal-root .modal"));
 }
 
 export async function withPasswordPrompt(effect, { get, set, title, message }) {

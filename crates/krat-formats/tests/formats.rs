@@ -2,11 +2,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use krat_core::{
-    CancelToken, CreateOptions, ExtractOptions, Format, KratError, OpenOptions, Preset,
-    ProgressSink,
+    CancelToken, ConflictPolicy, CreateOptions, ExtractOptions, Format, KratError, OpenOptions,
+    Preset, ProgressSink,
 };
 use krat_formats::{
     create_archive, extract_archive, list_archive, open_archive, open_with_password, test_archive,
+    update_archive, UpdateOptions,
 };
 
 use zip::write::SimpleFileOptions;
@@ -644,4 +645,320 @@ fn create_dispatches_all_formats_via_sniff() {
         assert_eq!(reader.info().format, format);
     }
     let _ = fs::remove_dir_all(&tmp);
+}
+
+fn write_files(root: &Path, names: &[&str]) {
+    for name in names {
+        let p = root.join(name);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(&p, format!("content of {name}\n").repeat(50)).unwrap();
+    }
+}
+
+#[test]
+fn zip_parallel_roundtrip_multi_file() {
+    let tmp = temp_dir("zip-parallel");
+    let src = tmp.join("input");
+    fs::create_dir_all(&src).unwrap();
+    write_files(&src, &["a.txt", "sub/b.txt", "sub/c/d.txt", "e.bin"]);
+    let archive = tmp.join("out.zip");
+    let mut options = options_for(&src, &archive, Format::Zip, 6);
+    options.password = None;
+    let report = create_archive(&options, &ProgressSink::none(), &CancelToken::new()).unwrap();
+    assert!(report.bytes_out > 0);
+    assert!(report.files > 0);
+
+    let dest = tmp.join("out");
+    let mut ex = ExtractOptions::new(&dest);
+    ex.conflict = ConflictPolicy::Overwrite;
+    let rep = extract_archive(
+        &archive,
+        None,
+        &ex,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(rep.files_extracted, 4);
+    for name in ["a.txt", "sub/b.txt", "sub/c/d.txt", "e.bin"] {
+        assert!(dest.join(format!("input/{name}")).exists());
+    }
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn extract_conflict_skip_rename_overwrite_zip() {
+    let tmp = temp_dir("conflict-zip");
+    let dup = tmp.join("dup.txt");
+    fs::write(&dup, b"first").unwrap();
+    let archive = tmp.join("a.zip");
+    create_archive(
+        &options_for(&dup, &archive, Format::Zip, 1),
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+
+    // Pre-create an existing file with different content.
+    let dest = tmp.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    fs::write(dest.join("dup.txt"), b"existing").unwrap();
+
+    // Skip: existing file is not overwritten.
+    let mut ex = ExtractOptions::new(&dest);
+    ex.conflict = ConflictPolicy::Skip;
+    let rep = extract_archive(
+        &archive,
+        None,
+        &ex,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(dest.join("dup.txt")).unwrap(),
+        "existing"
+    );
+    assert!(rep.entries_skipped > 0);
+
+    // Rename: existing file kept, new one written as dup (1).txt.
+    let mut ex = ExtractOptions::new(&dest);
+    ex.conflict = ConflictPolicy::Rename;
+    let rep = extract_archive(
+        &archive,
+        None,
+        &ex,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert!(dest.join("dup.txt").exists());
+    assert!(dest.join("dup (1).txt").exists());
+
+    // Overwrite: existing file replaced.
+    let mut ex = ExtractOptions::new(&dest);
+    ex.conflict = ConflictPolicy::Overwrite;
+    let rep = extract_archive(
+        &archive,
+        None,
+        &ex,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(fs::read_to_string(dest.join("dup.txt")).unwrap(), "first");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn update_zip_add_replace_and_preserves_old() {
+    let tmp = temp_dir("update-zip");
+    let keep = tmp.join("keep.txt");
+    let replace = tmp.join("replace.txt");
+    fs::write(&keep, b"keep me\n").unwrap();
+    fs::write(&replace, b"v1\n").unwrap();
+    let archive = tmp.join("a.zip");
+    create_archive(
+        &options_for(&keep, &archive, Format::Zip, 1),
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    // append replace.txt into the same archive (rewrite path for second create is not append;
+    // instead build a single archive with both entries)
+    let _ = fs::remove_file(&archive);
+    create_archive(
+        &CreateOptions::new(vec![keep.clone(), replace.clone()], &archive, Format::Zip),
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+
+    // Add a new file and replace replace.txt (same archive path, different content).
+    let add = tmp.join("add");
+    fs::create_dir_all(&add).unwrap();
+    fs::write(add.join("new.txt"), b"new\n").unwrap();
+    fs::write(add.join("replace.txt"), b"v2\n").unwrap();
+
+    let mut opts = UpdateOptions::default();
+    opts.level = Some(1);
+    let report = update_archive(
+        &archive,
+        &[add.join("new.txt"), add.join("replace.txt")],
+        &opts,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(report.files, 2);
+    assert_eq!(report.format, Format::Zip);
+
+    // Old keep.txt preserved, replace.txt replaced with v2, new.txt added.
+    let dest = tmp.join("dest");
+    let mut ex = ExtractOptions::new(&dest);
+    let rep = extract_archive(
+        &archive,
+        None,
+        &ex,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(rep.files_extracted, 3);
+    assert_eq!(
+        fs::read_to_string(dest.join("keep.txt")).unwrap(),
+        "keep me\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dest.join("replace.txt")).unwrap(),
+        "v2\n"
+    );
+    assert_eq!(fs::read_to_string(dest.join("new.txt")).unwrap(), "new\n");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn update_7z_rewrite_add_replace() {
+    let tmp = temp_dir("update-7z");
+    let keep = tmp.join("keep.txt");
+    fs::write(&keep, b"keep me\n").unwrap();
+    let archive = tmp.join("a.7z");
+    create_archive(
+        &options_for(&keep, &archive, Format::SevenZip, 1),
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+
+    let add = tmp.join("add");
+    fs::create_dir_all(&add).unwrap();
+    fs::write(add.join("new.txt"), b"new\n").unwrap();
+    fs::write(add.join("keep.txt"), b"updated\n").unwrap();
+
+    let mut opts = UpdateOptions::default();
+    opts.level = Some(1);
+    let report = update_archive(
+        &archive,
+        &[add.join("new.txt"), add.join("keep.txt")],
+        &opts,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(report.files, 2);
+    assert_eq!(report.format, Format::SevenZip);
+
+    let dest = tmp.join("dest");
+    let mut ex = ExtractOptions::new(&dest);
+    let rep = extract_archive(
+        &archive,
+        None,
+        &ex,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(rep.files_extracted, 2);
+    assert_eq!(
+        fs::read_to_string(dest.join("keep.txt")).unwrap(),
+        "updated\n"
+    );
+    assert_eq!(fs::read_to_string(dest.join("new.txt")).unwrap(), "new\n");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn update_preserves_original_on_error() {
+    let tmp = temp_dir("update-atomic");
+    let archive = tmp.join("a.zip");
+    fs::write(&archive, b"PK\x03\x04 existing zip placeholder").unwrap();
+
+    let mut opts = UpdateOptions::default();
+    // nonexistent source -> error, original untouched.
+    let err = update_archive(
+        &archive,
+        &[tmp.join("does-not-exist.txt")],
+        &opts,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap_err();
+    assert!(archive.exists());
+    assert!(!matches!(err, KratError::Cancelled));
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn update_rejects_rar_and_legacy_kgb() {
+    let tmp = temp_dir("update-reject");
+    let archive = tmp.join("a.rar");
+    fs::write(&archive, b"Rar!\x1a\x07\x00").unwrap();
+    let mut opts = UpdateOptions::default();
+    let err = update_archive(
+        &archive,
+        &[tmp.join("x.txt")],
+        &opts,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, KratError::UnsupportedFeature(_)),
+        "got {err:?}"
+    );
+
+    // Legacy KGB2 (encrypted) -> UnsupportedFeature.
+    let archive2 = tmp.join("b.kgb");
+    let entries = [("a.txt", 3u64, 0x20u32)];
+    let mut bytes = crate_legacy_kgb2_header(&entries, 6, 3, true);
+    bytes.extend_from_slice(b"xyz");
+    fs::write(&archive2, &bytes).unwrap();
+    let err = update_archive(
+        &archive2,
+        &[tmp.join("x.txt")],
+        &opts,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, KratError::UnsupportedFeature(_)),
+        "got {err:?}"
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+fn crate_legacy_kgb2_header(
+    entries: &[(&str, u64, u32)],
+    algo: u8,
+    mode: u8,
+    encrypted: bool,
+) -> Vec<u8> {
+    let mut out = b"KGB2".to_vec();
+    out.push(u8::from(encrypted));
+    out.push(algo);
+    out.push(mode);
+    out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for (name, size, attrib) in entries {
+        let mut fh = vec![0u8; 560];
+        fh[0..4].copy_from_slice(&attrib.to_le_bytes());
+        fh[24..32].copy_from_slice(&1_798_000_000i64.to_le_bytes());
+        fh[32..40].copy_from_slice(&(*size as i64).to_le_bytes());
+        for (i, unit) in name.encode_utf16().enumerate() {
+            if i < 259 {
+                let bytes = unit.to_le_bytes();
+                fh[40 + i * 2] = bytes[0];
+                fh[41 + i * 2] = bytes[1];
+            }
+        }
+        out.extend_from_slice(&560u32.to_le_bytes());
+        out.extend_from_slice(&fh);
+        out.extend_from_slice(&0x1122_3344_5566_7788u64.to_le_bytes());
+    }
+    if encrypted {
+        out.extend_from_slice(&0xfeed_face_cafe_beefu64.to_le_bytes());
+    }
+    out
 }

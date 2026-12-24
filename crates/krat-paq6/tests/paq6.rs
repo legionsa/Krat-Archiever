@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
+
 use krat_core::{CancelToken, CreateOptions, ExtractOptions, Format, KratError, ProgressSink};
 use krat_paq6::{codec, create_kgb, CmDecoder, CmEncoder, KgbReader};
 
@@ -97,6 +99,97 @@ fn make_tree(root: &Path) {
     )
     .unwrap();
     fs::create_dir_all(root.join("emptydir")).unwrap();
+}
+
+const BENCH_DIR: &str = "/tmp/krat-paq6-bench";
+fn fixed_input() -> Vec<u8> {
+    b"krat paq6 fixed-input determinism probe: the quick brown fox jumps over the lazy dog, 0123456789, repeated\n".repeat(512)
+}
+
+fn sha256(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn bench_codec(data: &[u8], level: u8) -> (usize, usize, std::time::Duration) {
+    let mut t = std::time::Instant::now();
+    let mut encoder = CmEncoder::new(Vec::new(), level).unwrap();
+    encoder.compress(data).unwrap();
+    let compressed = encoder.finish().unwrap();
+    let enc_elapsed = t.elapsed();
+    let mut decoder = CmDecoder::new(&compressed[..], level).unwrap();
+    let mut out = vec![0u8; data.len()];
+    t = std::time::Instant::now();
+    decoder.decompress(&mut out).unwrap();
+    let dec_elapsed = t.elapsed();
+    assert_eq!(out, data, "roundtrip mismatch at level {level}");
+    let ratio = compressed.len() as f64 / data.len() as f64;
+    println!(
+        "level {level}: in={} compressed={} ratio={:.4} | encode {:.2} MB/s ({:?}) | decode {:.2} MB/s ({:?})",
+        data.len(),
+        compressed.len(),
+        ratio,
+        data.len() as f64 / enc_elapsed.as_secs_f64() / (1024.0 * 1024.0),
+        enc_elapsed,
+        data.len() as f64 / dec_elapsed.as_secs_f64() / (1024.0 * 1024.0),
+        dec_elapsed,
+    );
+    (compressed.len(), out.len(), enc_elapsed + dec_elapsed)
+}
+
+#[test]
+#[ignore]
+fn bench_codec_speed() {
+    for level in [1u8, 3, 6] {
+        for name in ["text.txt", "binary.bin"] {
+            let path = format!("{BENCH_DIR}/{name}");
+            if let Ok(data) = fs::read(&path) {
+                println!("=== {name} ({} MB) level {level} ===", data.len() / (1024 * 1024));
+                bench_codec(&data, level);
+            }
+        }
+    }
+}
+
+#[test]
+fn fixed_input_determinism() {
+    let data = fixed_input();
+    let mut observed = Vec::new();
+    for level in [1u8, 3, 6] {
+        let mut encoder = CmEncoder::new(Vec::new(), level).unwrap();
+        encoder.compress(&data).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut decoder = CmDecoder::new(&compressed[..], level).unwrap();
+        let mut out = vec![0u8; data.len()];
+        decoder.decompress(&mut out).unwrap();
+        assert_eq!(out, data);
+        observed.push((level, compressed.len(), sha256(&compressed)));
+    }
+    assert_eq!(
+        observed,
+        vec![
+            (
+                1u8,
+                317,
+                "e974a283b4445105d236a7ff35c7f38db8a9373d8bc2a840dd4b2a17c539e250".to_string()
+            ),
+            (
+                3u8,
+                149,
+                "aaeaaee682f9ac9746cdbe0d686cd62e7713b5c8854089e52e586c854e19698a".to_string()
+            ),
+            (
+                6u8,
+                147,
+                "1ea66ed1dd93895d4d142db4ad37041f3ffdd718669dac176f366f2277a1a4c3".to_string()
+            )
+        ],
+        "KGB PAQ6 bitstream changed; old archives would not decode identically"
+    );
 }
 
 #[test]

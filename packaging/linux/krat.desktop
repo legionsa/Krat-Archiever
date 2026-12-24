@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Krat Archiver
+GenericName=File Archiver
+Comment=Memory-safe successor to KGB Archiver (.zip, .7z, .rar, .kgb, .zpaq)
+Exec=krat-gui %F
+Icon=krat
+Terminal=false
+Type=Application
+Categories=Utility;Archiving;
+MimeType=application/zip;application/x-7z-compressed;application/x-rar;application/x-kgb;application/x-zpaq;application/x-001;
+StartupNotify=true
+Keywords=archive;zip;7z;rar;kgb;zpaq;compress;extract;

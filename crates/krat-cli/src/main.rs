@@ -5,10 +5,14 @@ use std::sync::{Arc, Mutex};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use krat_core::{
     analyze_paths, human_bytes, AnalysisReport, AnalyzeOptions, ArchiveInfo, CancelToken,
-    CreateOptions, ExtractOptions, Format, Preset, Progress, ProgressSink, SecurityLimits,
-    TestReport,
+    ConflictPolicy, CreateOptions, ExtractOptions, Format, Preset, Progress, ProgressSink,
+    SecurityLimits, TestReport,
 };
-use krat_formats::{create_archive, extract_archive, list_archive, test_archive};
+use krat_formats::{
+    create_archive, extract_archive, list_archive, split_archive, test_archive, update_archive,
+    SplitOptions, UpdateOptions,
+};
+mod bench;
 
 #[derive(Parser)]
 #[command(
@@ -58,6 +62,17 @@ enum Command {
     Extract(ExtractArgs),
     #[command(name = "c", visible_alias = "create", about = "Create an archive")]
     Create(CreateArgs),
+    #[command(
+        name = "a",
+        visible_alias = "add",
+        visible_alias = "update",
+        about = "Add or update entries in an existing archive"
+    )]
+    Update(UpdateArgs),
+    #[command(name="split", about="Split an archive into numbered parts (.001, .002, ...)")]
+    Split(SplitArgs),
+    #[command(name="bench", about="Run built-in compression benchmarks and verify round trips")]
+    Bench(bench::BenchArgs),
 }
 
 #[derive(Args)]
@@ -101,6 +116,12 @@ struct ExtractArgs {
         help = "Extract only this entry (repeatable)"
     )]
     select: Vec<String>,
+    #[arg(
+        long,
+        value_enum,
+        help = "Conflict policy when a file already exists: overwrite, skip, rename"
+    )]
+    conflict: Option<ConflictPolicyArg>,
     #[arg(long, help = "Do not overwrite existing files")]
     no_overwrite: bool,
     #[arg(long, help = "Allow safe relative symlinks stored in the archive")]
@@ -117,6 +138,23 @@ struct ExtractArgs {
         help = "Decompression-bomb expansion ratio cap (default: 400)"
     )]
     max_ratio: Option<u64>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ConflictPolicyArg {
+    Overwrite,
+    Skip,
+    Rename,
+}
+
+impl ConflictPolicyArg {
+    fn into_policy(self) -> ConflictPolicy {
+        match self {
+            ConflictPolicyArg::Overwrite => ConflictPolicy::Overwrite,
+            ConflictPolicyArg::Skip => ConflictPolicy::Skip,
+            ConflictPolicyArg::Rename => ConflictPolicy::Rename,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -188,13 +226,79 @@ struct CreateArgs {
     level: Option<u8>,
 }
 
+#[derive(Args)]
+struct SplitArgs {
+    #[arg(value_name = "ARCHIVE")]
+    archive: PathBuf,
+    #[arg(long, help = "Split into this many parts (>= 2)")]
+    parts: Option<u32>,
+    #[arg(long, value_name = "SIZE", help = "Maximum bytes per part, e.g. 64MiB or 10M")]
+    size: Option<String>,
+    #[arg(long, value_name = "PATH", help = "Output file prefix (default: source path)")]
+    output_base: Option<PathBuf>,
+    #[arg(long, help = "Remove the original file after all parts are written")]
+    remove: bool,
+}
+
+fn parse_size(text: &str) -> Result<u64, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("empty size".into());
+    }
+    let split = trimmed
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(trimmed.len());
+    let (number, unit) = trimmed.split_at(split);
+    let value: f64 = number
+        .parse()
+        .map_err(|_| format!("invalid size '{text}'"))?;
+    if !value.is_finite() || value <= 0.0 {
+        return Err(format!("size must be positive: '{text}'"));
+    }
+    let multiplier: f64 = match unit.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => 1.0,
+        "k" | "kb" => 1_000.0,
+        "kib" => 1_024.0,
+        "m" | "mb" => 1_000_000.0,
+        "mib" => 1_048_576.0,
+        "g" | "gb" => 1_000_000_000.0,
+        "gib" => 1_073_741_824.0,
+        "t" | "tb" => 1_000_000_000_000.0,
+        "tib" => 1_099_511_627_776.0,
+        other => return Err(format!("unknown size unit '{other}'")),
+    };
+    let bytes = value * multiplier;
+    if bytes < 1.0 {
+        return Err(format!("size must be at least 1 byte: '{text}'"));
+    }
+    if bytes > u64::MAX as f64 {
+        return Err(format!("size is too large: '{text}'"));
+    }
+    Ok(bytes as u64)
+}
+#[derive(Args)]
+struct UpdateArgs {
+    #[arg(value_name = "ARCHIVE")]
+    archive: PathBuf,
+    #[arg(required = true, value_name = "PATH")]
+    sources: Vec<PathBuf>,
+    #[arg(
+        short = 'm',
+        long,
+        value_name = "0-9",
+        help = "Codec level override (0-9)"
+    )]
+    level: Option<u8>,
+    #[arg(long, value_enum, help = "Preset override (must match archive format)")]
+    preset: Option<PresetArg>,
+}
+
 #[derive(Clone)]
 struct CliProgress {
     inner: Arc<Mutex<ProgressInner>>,
     enabled: bool,
     tty: bool,
 }
-
 struct ProgressInner {
     last_stage: String,
     line_open: bool,
@@ -553,6 +657,10 @@ fn run() -> i32 {
                 limits.max_compression_ratio = ratio;
             }
             limits.allow_symlinks = args.allow_symlinks;
+            let conflict = args
+                .conflict
+                .map(|c| c.into_policy())
+                .unwrap_or(ConflictPolicy::Overwrite);
             let options = ExtractOptions {
                 dest: dest.clone(),
                 selection: if args.select.is_empty() {
@@ -561,6 +669,7 @@ fn run() -> i32 {
                     Some(args.select.clone())
                 },
                 overwrite: !args.no_overwrite,
+                conflict,
                 limits,
             };
             let progress = CliProgress::new(!cli.quiet && !cli.json);
@@ -678,6 +787,127 @@ fn run() -> i32 {
                             } else {
                                 ""
                             }
+                        );
+                        for warning in &report.warnings {
+                            println!("! {warning}");
+                        }
+                    }
+                    0
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    1
+                }
+            }
+        }
+        Command::Split(args) => {
+            let part_size = match args.size.as_deref() {
+                Some(text) => match parse_size(text) {
+                    Ok(value) => Some(value),
+                    Err(message) => {
+                        eprintln!("error: {message}");
+                        return 1;
+                    }
+                },
+                None => None,
+            };
+            let opts = SplitOptions {
+                parts: args.parts,
+                part_size,
+                output_base: args.output_base,
+                remove_source: args.remove,
+            };
+            match split_archive(&args.archive, &opts) {
+                Ok(paths) => {
+                    if cli.json {
+                        let parts: Vec<serde_json::Value> = paths
+                            .iter()
+                            .map(|path| {
+                                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                                serde_json::json!({
+                                    "path": path.display().to_string(),
+                                    "size": size,
+                                })
+                            })
+                            .collect();
+                        println!("{}", serde_json::to_string_pretty(&parts).unwrap());
+                    } else {
+                        for path in &paths {
+                            let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                            println!("{}  {}", path.display(), human_bytes(size));
+                        }
+                        println!("Split into {} parts", paths.len());
+                    }
+                    0
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    1
+                }
+            }
+        }
+        Command::Bench(args) => bench::run(&args, cli.json),
+        Command::Update(args) => {
+            let detection = match krat_core::sniff(&args.archive) {
+                Ok(d) => d,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 1;
+                }
+            };
+            if let Some(preset_arg) = args.preset {
+                let preset = preset_arg.into_preset();
+                if preset.format() != detection.format {
+                    eprintln!(
+                        "error: --preset {} is a {} archive but the archive is {}",
+                        preset.id(),
+                        preset.format().label(),
+                        detection.format.label()
+                    );
+                    return 1;
+                }
+            }
+            if let Some(level) = args.level {
+                if level > 9 {
+                    eprintln!("error: --level must be between 0 and 9");
+                    return 1;
+                }
+            }
+            let mut options = UpdateOptions::default();
+            options.level = args.level;
+            options.preset = args.preset.map(|p| p.into_preset());
+            options.password = password;
+            let progress = CliProgress::new(!cli.quiet && !cli.json);
+            let result = update_archive(
+                &args.archive,
+                &args.sources,
+                &options,
+                &progress.sink(),
+                &CancelToken::new(),
+            );
+            progress.finish_line();
+            match result {
+                Ok(report) => {
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&report).unwrap());
+                    } else {
+                        println!("{{ krat update }}");
+                        println!(
+                            "Updated    {} · {} · {} → {} ({:.1}%) in {} ms",
+                            report.destination,
+                            report.format.label(),
+                            human_bytes(report.bytes_in),
+                            human_bytes(report.bytes_out),
+                            if report.bytes_in > 0 {
+                                report.bytes_out as f64 / report.bytes_in as f64 * 100.0
+                            } else {
+                                0.0
+                            },
+                            report.elapsed_ms
+                        );
+                        println!(
+                            "Contents   {} files · {} folders",
+                            report.files, report.dirs
                         );
                         for warning in &report.warnings {
                             println!("! {warning}");

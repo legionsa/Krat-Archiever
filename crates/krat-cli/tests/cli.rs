@@ -86,6 +86,106 @@ fn analyze_create_list_test_extract_roundtrip() {
 }
 
 #[test]
+fn update_add_and_replace_zip() {
+    let tmp = temp_dir("update");
+    let src = tmp.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("keep.txt"), b"keep\n").unwrap();
+    let archive = tmp.join("a.zip");
+    run_json(&[
+        "--json",
+        "c",
+        src.to_str().unwrap(),
+        "-o",
+        archive.to_str().unwrap(),
+        "-m",
+        "1",
+    ]);
+    // Replace keep.txt content and add new.txt via update command.
+    let add = tmp.join("add");
+    fs::create_dir_all(&add).unwrap();
+    fs::write(add.join("keep.txt"), b"updated\n").unwrap();
+    fs::write(add.join("new.txt"), b"new\n").unwrap();
+    let report = run_json(&[
+        "--json",
+        "a",
+        archive.to_str().unwrap(),
+        add.join("keep.txt").to_str().unwrap(),
+        add.join("new.txt").to_str().unwrap(),
+    ]);
+    assert_eq!(report["files"].as_u64().unwrap(), 2);
+    assert_eq!(report["format"].as_str().unwrap(), "zip");
+
+    let out = tmp.join("out");
+    run_json(&[
+        "--json",
+        "x",
+        archive.to_str().unwrap(),
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        fs::read_to_string(out.join("keep.txt")).unwrap(),
+        "updated\n"
+    );
+    assert_eq!(fs::read_to_string(out.join("new.txt")).unwrap(), "new\n");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn extract_conflict_skip_rename_cli() {
+    let tmp = temp_dir("conflict-cli");
+    let dup = tmp.join("dup.txt");
+    fs::write(&dup, b"first").unwrap();
+    let archive = tmp.join("a.zip");
+    run_json(&[
+        "--json",
+        "c",
+        dup.to_str().unwrap(),
+        "-o",
+        archive.to_str().unwrap(),
+        "-m",
+        "1",
+    ]);
+    let dest = tmp.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    fs::write(dest.join("dup.txt"), b"existing").unwrap();
+
+    // skip
+    let out = krat()
+        .args([
+            "x",
+            archive.to_str().unwrap(),
+            "-o",
+            dest.to_str().unwrap(),
+            "--conflict",
+            "skip",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        fs::read_to_string(dest.join("dup.txt")).unwrap(),
+        "existing"
+    );
+
+    // rename
+    let out = krat()
+        .args([
+            "x",
+            archive.to_str().unwrap(),
+            "-o",
+            dest.to_str().unwrap(),
+            "--conflict",
+            "rename",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(dest.join("dup (1).txt").exists());
+    let _ = fs::remove_dir_all(&tmp);
+}
+#[test]
 fn encrypted_kgb_wrong_password_fails_cleanly() {
     let tmp = temp_dir("enc");
     let src = tmp.join("secret.txt");
@@ -132,4 +232,122 @@ fn list_rejects_unknown_format() {
         "stderr: {stderr}"
     );
     let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn split_archive_parts_open_and_extract() {
+    let tmp = temp_dir("split");
+    let src = tmp.join("payload.txt");
+    let content = "split archive payload line\n".repeat(600);
+    fs::write(&src, &content).unwrap();
+    let archive = tmp.join("payload.zip");
+    run_json(&[
+        "--json",
+        "c",
+        src.to_str().unwrap(),
+        "-o",
+        archive.to_str().unwrap(),
+        "-m",
+        "1",
+    ]);
+    let original = fs::read(&archive).unwrap();
+
+    let parts = run_json(&["--json", "split", archive.to_str().unwrap(), "--parts", "3"]);
+    let part_list = parts.as_array().unwrap();
+    assert!(part_list.len() >= 2 && part_list.len() <= 3);
+    let mut joined = Vec::new();
+    for (index, part) in part_list.iter().enumerate() {
+        let path = PathBuf::from(part["path"].as_str().unwrap());
+        assert!(path.exists());
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        assert!(name.ends_with(&format!(".{:03}", index + 1)), "{name}");
+        joined.extend_from_slice(&fs::read(&path).unwrap());
+    }
+    assert_eq!(joined, original);
+
+    let first = PathBuf::from(part_list[0]["path"].as_str().unwrap());
+    let list = run_json(&["--json", "l", first.to_str().unwrap()]);
+    assert!(list["format_label"].as_str().unwrap().contains("split"));
+    let test = run_json(&["--json", "t", first.to_str().unwrap()]);
+    assert!(test["ok"].as_bool().unwrap());
+    let out = tmp.join("out");
+    run_json(&[
+        "--json",
+        "x",
+        first.to_str().unwrap(),
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(fs::read_to_string(out.join("payload.txt")).unwrap(), content);
+
+    if let Some(second) = part_list.get(1) {
+        let second = second["path"].as_str().unwrap();
+        let output = krat().args(["l", second]).output().unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(".001"));
+    }
+    if part_list.len() > 2 {
+        fs::remove_file(part_list[2]["path"].as_str().unwrap()).unwrap();
+        let output = krat().args(["t", first.to_str().unwrap()]).output().unwrap();
+        assert!(!output.status.success());
+    } else {
+        fs::remove_file(&first).unwrap();
+        let output = krat().args(["t", first.to_str().unwrap()]).output().unwrap();
+        assert!(!output.status.success());
+    }
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn split_size_accepts_human_units_and_remove_flag() {
+    let tmp = temp_dir("split-remove");
+    let source = tmp.join("blob.bin");
+    fs::write(&source, vec![b'x'; 5000]).unwrap();
+    let base = tmp.join("chunk");
+    let parts = run_json(&[
+        "--json",
+        "split",
+        source.to_str().unwrap(),
+        "--size",
+        "1KiB",
+        "--output-base",
+        base.to_str().unwrap(),
+        "--remove",
+    ]);
+    let list = parts.as_array().unwrap();
+    assert_eq!(list.len(), 5);
+    assert!(!source.exists());
+    assert!(tmp.join("chunk.001").exists());
+    assert_eq!(fs::metadata(tmp.join("chunk.001")).unwrap().len(), 1024);
+    assert_eq!(fs::metadata(tmp.join("chunk.005")).unwrap().len(), 904);
+    let out = krat()
+        .args([
+            "split",
+            source.to_str().unwrap(),
+            "--parts",
+            "3",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn bench_builtin_corpus_verifies_roundtrips() {
+    let rows = run_json(&["--json", "bench", "--formats", "zip,kgb", "--level", "1"]);
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(row["verified"].as_bool().unwrap(), true, "{row}");
+        assert!(row["input_bytes"].as_u64().unwrap() > 50_000);
+        assert!(row["archive_bytes"].as_u64().unwrap() > 0);
+        assert!(row["archive_bytes"].as_u64().unwrap() < row["input_bytes"].as_u64().unwrap());
+        assert!(row.get("error").is_none(), "{row}");
+    }
+    let formats: Vec<&str> = rows
+        .iter()
+        .map(|row| row["format"].as_str().unwrap())
+        .collect();
+    assert_eq!(formats, vec!["zip", "kgb"]);
 }

@@ -1,16 +1,60 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use krat_core::{
-    collect_sources, sanitize_entry_path, ArchiveInfo, ArchiveReader, BombGuard, CancelToken,
-    CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format, KratError,
-    OpenOptions, ProgressReporter, ProgressSink, Result, SecurityLimits, TestReport,
+    collect_sources, resolve_conflict_target, sanitize_entry_path, ArchiveInfo, ArchiveReader,
+    BombGuard, CancelToken, ConflictPolicy, CreateOptions, CreateReport, EntryMeta, ExtractOptions,
+    ExtractReport, Format, KratError, OpenOptions, ProgressReporter, ProgressSink, Result,
+    SecurityLimits, TestReport,
 };
 
 use crate::util::{check_destination, civil_to_unix, is_wanted, make_selection};
+
+struct StagingDir {
+    path: PathBuf,
+}
+
+impl StagingDir {
+    fn new() -> Result<Self> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "krat-zpaq-stage-{}-{}-{}",
+            std::process::id(),
+            stamp,
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&path)?;
+        Ok(Self { path })
+    }
+}
+
+impl Drop for StagingDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn move_file(source: &Path, target: &Path) -> Result<()> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    match fs::rename(source, target) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            fs::copy(source, target)?;
+            let _ = fs::remove_file(source);
+            Ok(())
+        }
+    }
+}
 
 static ZPAQ_CWD_LOCK: Mutex<()> = Mutex::new(());
 
@@ -169,8 +213,19 @@ impl ZpaqArchive {
             "libzpaq decodes in one pass; per-file progress is not available",
         );
 
+        let policy = options.effective_conflict();
+        let staging = if policy == ConflictPolicy::Overwrite {
+            None
+        } else {
+            Some(StagingDir::new()?)
+        };
         let archive_str = self.path.to_string_lossy().to_string();
         let dest_str = options.dest.to_string_lossy().to_string();
+        let work_root = staging
+            .as_ref()
+            .map(|dir| dir.path.clone())
+            .unwrap_or_else(|| options.dest.clone());
+        let work_str = work_root.to_string_lossy().to_string();
         let mut args: Vec<String> = vec!["extract".into(), archive_str];
         if let Some(selection_names) = &options.selection {
             let chosen: Vec<&EntryMeta> = self
@@ -202,7 +257,7 @@ impl ZpaqArchive {
             args.push("-to".into());
             for meta in &chosen {
                 let mapped = format!(
-                    "{dest_str}/{}{}",
+                    "{work_str}/{}{}",
                     meta.path,
                     if meta.is_dir { "/" } else { "" }
                 );
@@ -210,9 +265,9 @@ impl ZpaqArchive {
             }
         } else {
             args.push("-to".into());
-            args.push(dest_str.clone());
+            args.push(work_str.clone());
         }
-        if options.overwrite {
+        if staging.is_some() || options.overwrite {
             args.push("-force".into());
         }
         if let Some(password) = &self.password {
@@ -236,27 +291,59 @@ impl ZpaqArchive {
                 continue;
             }
             let rel = sanitize_entry_path(&meta.path)?;
-            let target = options.dest.join(rel);
-            if meta.is_dir {
-                if target.is_dir() {
-                    dirs_created += 1;
+            if staging.is_none() {
+                let target = options.dest.join(rel);
+                if meta.is_dir {
+                    if target.is_dir() {
+                        dirs_created += 1;
+                    }
+                } else {
+                    match fs::metadata(&target) {
+                        Ok(m) if m.is_file() => {
+                            let actual = m.len();
+                            guard.record_written(actual)?;
+                            files_extracted += 1;
+                            bytes_written += actual;
+                            reporter.add_bytes(actual, Some(&meta.path));
+                            reporter.add_file();
+                        }
+                        _ => {
+                            return Err(KratError::InvalidArchive(format!(
+                                "ZPAQ did not extract '{}'",
+                                meta.path
+                            )));
+                        }
+                    }
                 }
-            } else {
-                match fs::metadata(&target) {
-                    Ok(m) if m.is_file() => {
-                        let actual = m.len();
-                        guard.record_written(actual)?;
-                        files_extracted += 1;
-                        bytes_written += actual;
-                        reporter.add_bytes(actual, Some(&meta.path));
-                        reporter.add_file();
-                    }
-                    _ => {
-                        return Err(KratError::InvalidArchive(format!(
-                            "ZPAQ did not extract '{}'",
-                            meta.path
-                        )));
-                    }
+                continue;
+            }
+            let staged_root = &staging.as_ref().expect("staging exists").path;
+            let source = staged_root.join(&rel);
+            if meta.is_dir {
+                let target = options.dest.join(&rel);
+                fs::create_dir_all(&target)?;
+                dirs_created += 1;
+                continue;
+            }
+            let Some(target) = resolve_conflict_target(&options.dest, &meta.path, policy)? else {
+                entries_skipped += 1;
+                continue;
+            };
+            match fs::metadata(&source) {
+                Ok(m) if m.is_file() => {
+                    let actual = m.len();
+                    guard.record_written(actual)?;
+                    move_file(&source, &target)?;
+                    files_extracted += 1;
+                    bytes_written += actual;
+                    reporter.add_bytes(actual, Some(&meta.path));
+                    reporter.add_file();
+                }
+                _ => {
+                    return Err(KratError::InvalidArchive(format!(
+                        "ZPAQ did not extract '{}'",
+                        meta.path
+                    )));
                 }
             }
         }

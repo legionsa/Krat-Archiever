@@ -51,6 +51,34 @@ export const FORMAT_PRESET = {
   rar: "balanced",
 };
 export const ARCHIVE_EXTENSIONS = ["zip", "7z", "rar", "kgb", "zpaq"];
+export const CONFLICT_POLICIES = [
+  { id: "overwrite", label: "Overwrite existing files", hint: "Replace files that already exist in the destination." },
+  { id: "skip", label: "Skip existing files", hint: "Leave existing files untouched and only write new ones." },
+  { id: "rename", label: "Keep both (auto-rename)", hint: "Write the new file as name (1).ext instead of replacing anything." },
+  { id: "ask", label: "Ask me", hint: "Check for conflicts first and let you choose what to do." },
+];
+export const DEFAULT_PREFERENCES = {
+  defaultDestination: "",
+  defaultPreset: "balanced",
+  defaultConflict: "ask",
+  verifyBeforeExtract: false,
+  finderActions: true,
+};
+
+export function normalizePreferences(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const preset = PRESETS[input.defaultPreset] ? input.defaultPreset : "balanced";
+  const conflict = CONFLICT_POLICIES.some((item) => item.id === input.defaultConflict)
+    ? input.defaultConflict
+    : "ask";
+  return {
+    defaultDestination: typeof input.defaultDestination === "string" ? input.defaultDestination : "",
+    defaultPreset: preset,
+    defaultConflict: conflict,
+    verifyBeforeExtract: Boolean(input.verifyBeforeExtract),
+    finderActions: input.finderActions !== false,
+  };
+}
 export const CRYPTO_HINTS = {
   zip: "Password: WinZip AES-256 (AE-2) encrypts file data. Filenames stay readable.",
   "7z": "Password: AES-256 encrypts file data and the archive headers.",
@@ -59,23 +87,66 @@ export const CRYPTO_HINTS = {
 };
 
 export const state = {
-  view: "home",
   caps: { version: "0.1.0", zpaq: false, platform: "", arch: "" },
+  prefs: { ...DEFAULT_PREFERENCES },
+  recentArchives: [],
+  lastFolder: null,
+  ui: { windowWidth: null, windowHeight: null },
+  finderStatus: { supported: false, installed: false, detail: null },
   jobModes: new Map(),
   resourceCache: new Map(),
   ramRss: 0,
   toastTimer: null,
-  analyze: {
-    items: [],
-    report: null,
+  openMenu: null,
+  browser: {
+    path: "",
+    parent: null,
+    entries: [],
+    loading: false,
+    error: null,
+    selected: new Set(),
+    sort: { key: "name", dir: "asc" },
+    editingPath: false,
+  },
+  archive: {
+    path: "",
+    password: "",
+    info: null,
     status: "idle",
     error: null,
+    filter: "",
+    selection: new Set(),
+    sort: { key: "name", dir: "asc" },
+    failed: new Set(),
+    diagnostic: null,
+  },
+  extract: {
+    dest: "",
+    destUserEdited: false,
+    status: "idle",
+    error: null,
+    report: null,
     jobId: null,
     lastProgress: null,
-    selectedPreset: null,
     ramForecast: null,
+    verifyFirst: false,
+    verifyReport: null,
+    renameTo: "",
+    conflict: "ask",
+    activeConflict: null,
+    conflictSummary: null,
+  },
+  extractBatch: {
+    tasks: [],
+    index: -1,
+    running: false,
+    finished: false,
+    cancelled: false,
   },
   create: {
+    mode: "create",
+    archivePath: "",
+    updateInfo: null,
     items: [],
     preset: "balanced",
     level: 6,
@@ -90,27 +161,33 @@ export const state = {
     resource: { compress_mb: 0, extract_mb: 0 },
     resourceRequest: 0,
     ramForecast: null,
+    batch: false,
   },
-  open: {
-    path: "",
+  createBatch: {
+    tasks: [],
+    index: -1,
+    running: false,
+    finished: false,
+    cancelled: false,
+    preset: "balanced",
+    level: 6,
     password: "",
-    info: null,
+    resource: { compress_mb: 0, extract_mb: 0 },
+  },
+  analyze: {
+    items: [],
+    report: null,
     status: "idle",
     error: null,
-    filter: "",
-    selection: new Set(),
-    dest: "",
-    destUserEdited: false,
-    report: null,
     jobId: null,
     lastProgress: null,
+    selectedPreset: null,
     ramForecast: null,
   },
   test: {
     path: "",
     password: "",
     info: null,
-    infoError: null,
     status: "idle",
     error: null,
     report: null,
@@ -118,9 +195,28 @@ export const state = {
     lastProgress: null,
     ramForecast: null,
   },
+  drawer: { type: null },
+  aboutOpen: false,
+  preview: { open: false, path: null, entry: null },
 };
 
-export const nav = { go: () => {} };
+export const app = {
+  renderShell: () => {},
+  renderList: () => {},
+  updateChrome: () => {},
+  openDrawer: () => {},
+  renderDrawer: () => {},
+  updateDrawerHeader: () => {},
+  closeDrawer: () => {},
+  closeMenus: () => {},
+  refreshDrawerBusy: () => {},
+  afterArchiveClosed: () => {},
+  persistUiStateSoon: () => {},
+  saveUiState: async () => {},
+  rememberRecent: () => {},
+  renderRecentMenu: () => {},
+};
+
 export const mockListeners = new Map();
 
 export const $ = (selector, root = document) => root.querySelector(selector);
@@ -179,6 +275,20 @@ export function formatMs(ms) {
   return `${Math.floor(value / 60000)}m ${Math.round((value % 60000) / 1000)}s`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function formatDate(unix) {
+  if (!unix) return "";
+  const date = new Date(Number(unix) * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = MONTHS[date.getMonth()];
+  const year = date.getFullYear();
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${day} ${month} ${year}, ${hh}:${mm}`;
+}
+
 export function trimTrailingSep(path) {
   return String(path).replace(/[\\/]+$/, "");
 }
@@ -214,7 +324,9 @@ export function isArchiveName(path) {
   const base = basename(path).toLowerCase();
   const idx = base.lastIndexOf(".");
   if (idx < 0) return false;
-  return ARCHIVE_EXTENSIONS.includes(base.slice(idx + 1));
+  const ext = base.slice(idx + 1);
+  if (ARCHIVE_EXTENSIONS.includes(ext)) return true;
+  return /^\d{3,}$/.test(ext) && ext === "001";
 }
 
 export function inferKind(path) {
@@ -239,8 +351,9 @@ export function defaultDestination(items, ext) {
 }
 
 export function defaultExtractDest(archivePath) {
-  const base = basename(archivePath);
+  let base = basename(archivePath);
   const parent = dirname(archivePath);
+  if (/\.001$/i.test(base)) base = stripExtension(base);
   return joinPath(parent, stripExtension(base) || "extracted");
 }
 
@@ -273,5 +386,72 @@ export function showToast(message) {
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => {
     toast.hidden = true;
-  }, 3400);
+  }, 3800);
+}
+
+export function sortEntries(entries, sort, accessors) {
+  const direction = sort.dir === "desc" ? -1 : 1;
+  return entries.slice().sort((a, b) => {
+    const da = a.is_dir || a.isDir ? 0 : 1;
+    const db = b.is_dir || b.isDir ? 0 : 1;
+    if (da !== db) return da - db;
+    let cmp = 0;
+    if (sort.key === "name") {
+      cmp = accessors.name(a).localeCompare(accessors.name(b), undefined, { numeric: true, sensitivity: "base" });
+    } else if (sort.key === "size") {
+      cmp = accessors.size(a) - accessors.size(b);
+    } else if (sort.key === "type") {
+      cmp = accessors.type(a).localeCompare(accessors.type(b), undefined, { sensitivity: "base" });
+    } else if (sort.key === "date") {
+      cmp = (accessors.date(a) || 0) - (accessors.date(b) || 0);
+    } else if (sort.key === "ratio" && accessors.ratio) {
+      cmp = accessors.ratio(a) - accessors.ratio(b);
+    }
+    return cmp * direction;
+  });
+}
+
+export function sortHeaderHtml({ scope, key, label, alignRight = false, sort }) {
+  const active = sort.key === key;
+  const dir = sort.dir === "asc" ? "ascending" : "descending";
+  const arrow = active ? (sort.dir === "asc" ? "↑" : "↓") : "";
+  const ariaSort = active ? dir : "none";
+  const cls = `sort-btn${active ? " active" : ""}`;
+  return `<th class="sortable${alignRight ? " col-size" : ""}" aria-sort="${ariaSort}"><button class="${cls}" type="button" data-action="sort-${scope}" data-key="${key}" title="Sort by ${label.toLowerCase()}"><span>${label}</span>${arrow ? `<span class="sort-arrow" aria-hidden="true">${arrow}</span>` : ""}</button></th>`;
+}
+
+export function nextSort(current, key) {
+  if (current.key === key) return { key, dir: current.dir === "asc" ? "desc" : "asc" };
+  return { key, dir: "asc" };
+}
+
+export function pathCrumbs(path) {
+  const raw = String(path || "");
+  if (!raw) return [];
+  const isWindows = /^[A-Za-z]:[\\/]/.test(raw);
+  const sepMatch = raw.includes("\\") && !raw.includes("/") ? "\\" : "/";
+  if (isWindows) {
+    const drive = raw.slice(0, 2);
+    const sep = raw[2] === "\\" ? "\\" : "/";
+    const rest = raw.slice(3).split(/[\\/]/).filter(Boolean);
+    const crumbs = [{ label: drive, path: `${drive}${sep}` }];
+    let current = `${drive}${sep}`;
+    for (const part of rest) {
+      current = current.endsWith(sep) ? `${current}${part}` : `${current}${sep}${part}`;
+      crumbs.push({ label: part, path: current });
+    }
+    return crumbs;
+  }
+  const sep = sepMatch;
+  if (!raw.startsWith("/") && !raw.startsWith("\\")) {
+    return [{ label: raw, path: raw }];
+  }
+  const parts = raw.split(/[\\/]/).filter(Boolean);
+  const crumbs = [{ label: sep === "\\" ? "\\" : "/", path: "/" }];
+  let current = "";
+  for (const part of parts) {
+    current = `${current}/${part}`;
+    crumbs.push({ label: part, path: current });
+  }
+  return crumbs;
 }

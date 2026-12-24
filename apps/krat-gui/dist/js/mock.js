@@ -1,6 +1,66 @@
-import { state, PRESETS, FORMAT_LABEL, mockEmit } from "./util.js";
+import { state, PRESETS, FORMAT_LABEL, mockEmit, basename } from "./util.js";
 
 const mockJobs = new Map();
+const MOCK_UI_KEY = "krat-mock-ui-state";
+let mockFinderInstalled = true;
+
+function mockUiDefaults() {
+  return {
+    windowWidth: null,
+    windowHeight: null,
+    recentArchives: [],
+    lastFolder: null,
+    browserSort: null,
+    archiveSort: null,
+    preferences: {
+      defaultDestination: null,
+      defaultPreset: "balanced",
+      defaultConflict: "ask",
+      verifyBeforeExtract: false,
+      finderActions: true,
+    },
+  };
+}
+
+function mockLoadUiState() {
+  const base = mockUiDefaults();
+  try {
+    const raw = window.localStorage.getItem(MOCK_UI_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      return {
+        ...base,
+        ...saved,
+        preferences: { ...base.preferences, ...(saved.preferences || {}) },
+      };
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return base;
+}
+
+function mockSaveUiState(incoming) {
+  const base = mockUiDefaults();
+  const saved = {
+    ...base,
+    ...(incoming || {}),
+    recentArchives: Array.from(new Set((incoming && incoming.recentArchives) || [])).slice(0, 8),
+    preferences: { ...base.preferences, ...((incoming && incoming.preferences) || {}) },
+  };
+  try {
+    window.localStorage.setItem(MOCK_UI_KEY, JSON.stringify(saved));
+  } catch {
+    /* ignore storage errors */
+  }
+  return null;
+}
+
+function mockConflictCount() {
+  const params = new URLSearchParams(window.location.search);
+  const raw = Number(params.get("conflicts") || "0");
+  return Number.isFinite(raw) && raw > 0 ? Math.min(10, Math.floor(raw)) : 0;
+}
 
 const LZMA_DICT_MB = [0.25, 0.5, 1, 2, 3, 4, 8, 16, 24, 48];
 const PAQ_MEMORY_MB = [1.5, 3, 6, 18, 64, 154, 202, 404, 808, 1616];
@@ -20,6 +80,157 @@ function resourceEstimateSync(format, level) {
   return { compress_mb: 16, extract_mb: 96 };
 }
 
+const BASE_TIME = Math.floor(Date.UTC(2026, 11, 20, 10, 0, 0) / 1000);
+
+const mockFs = {
+  "/Users/you": {
+    dirs: ["Desktop", "Documents", "Downloads", "backups", "archives"],
+    files: [
+      ["README.md", 4210, "Markdown document"],
+      ["krat-notes.txt", 1280, "Text document"],
+    ],
+  },
+  "/Users/you/Desktop": {
+    dirs: ["assets"],
+    files: [
+      ["release-plan.txt", 2410, "Text document"],
+      ["design-review.md", 8320, "Markdown document"],
+      ["hero-banner.png", 482000, "PNG image"],
+      ["old-site.zip", 12900000, "ZIP archive"],
+      ["screenshots.rar", 842000, "RAR archive"],
+    ],
+  },
+  "/Users/you/Desktop/assets": {
+    dirs: [],
+    files: [
+      ["logo.svg", 4100, "SVG image"],
+      ["palette.json", 820, "JSON document"],
+      ["cover.png", 240000, "PNG image"],
+    ],
+  },
+  "/Users/you/Documents": {
+    dirs: ["invoices"],
+    files: [
+      ["roadmap.md", 5900, "Markdown document"],
+      ["meeting-notes.txt", 3400, "Text document"],
+      ["archive.kgb", 128000, "KGB archive"],
+    ],
+  },
+  "/Users/you/Documents/invoices": {
+    dirs: [],
+    files: [
+      ["2026-11.pdf", 48200, "PDF document"],
+      ["2026-12.pdf", 51100, "PDF document"],
+    ],
+  },
+  "/Users/you/Downloads": {
+    dirs: [],
+    files: [
+      ["installer.dmg", 48200000, "DMG file"],
+      ["handoff.7z", 1284602, "7z archive"],
+      ["photo-library.zpaq", 12800000, "ZPAQ archive"],
+    ],
+  },
+  "/Users/you/backups": {
+    dirs: ["site-2026", "database"],
+    files: [
+      ["notes.md", 6100, "Markdown document"],
+      ["site-2026.zip", 1284602, "ZIP archive"],
+      ["logs.kgb", 482000, "KGB archive"],
+      ["project.7z", 841000, "7z archive"],
+      ["memory.zpaq", 512000, "ZPAQ archive"],
+    ],
+  },
+  "/Users/you/backups/site-2026": {
+    dirs: ["src"],
+    files: [
+      ["index.html", 4820, "HTML document"],
+      ["styles.css", 6210, "Stylesheet"],
+      ["app.js", 18420, "JavaScript"],
+      ["README.md", 2310, "Markdown document"],
+    ],
+  },
+  "/Users/you/backups/site-2026/src": {
+    dirs: [],
+    files: [
+      ["main.ts", 12100, "TypeScript"],
+      ["archive.ts", 19200, "TypeScript"],
+      ["render.ts", 8400, "TypeScript"],
+    ],
+  },
+  "/Users/you/backups/database": {
+    dirs: [],
+    files: [
+      ["schema.sql", 12400, "SQL file"],
+      ["dump.sql", 1280000, "SQL file"],
+    ],
+  },
+  "/Users/you/archives": {
+    dirs: [],
+    files: [
+      ["handoff.7z", 1284602, "7z archive"],
+      ["site-2026.zip", 1284602, "ZIP archive"],
+      ["locked.zip", 1289033, "ZIP archive"],
+      ["corrupt.7z", 1284602, "7z archive"],
+      ["logs.kgb", 482000, "KGB archive"],
+      ["memory.zpaq", 512000, "ZPAQ archive"],
+      ["legacy.rar", 842000, "RAR archive"],
+      ["notes.txt", 980, "Text document"],
+    ],
+  },
+};
+
+const ARCHIVE_EXT = ["zip", "7z", "rar", "kgb", "zpaq"];
+
+function isArchive(name) {
+  const idx = name.lastIndexOf(".");
+  return idx > 0 && ARCHIVE_EXT.includes(name.slice(idx + 1).toLowerCase());
+}
+
+function mockReadDirectory(rawPath) {
+  const path = (rawPath || "/Users/you").replace(/\/+$/, "") || "/";
+  const folder = mockFs[path];
+  if (!folder) throw `Cannot open folder: No such file or directory (os error 2)`;
+  const entries = [];
+  let stamp = BASE_TIME;
+  for (const name of folder.dirs) {
+    const full = `${path}/${name}`;
+    entries.push({
+      name,
+      path: full,
+      isDir: true,
+      isSymlink: false,
+      size: 0,
+      modified: stamp,
+      kind: name.toLowerCase().endsWith(".app") ? "Application" : "Folder",
+      isArchive: false,
+    });
+    stamp -= 3600;
+  }
+  for (const [name, size, kind] of folder.files) {
+    entries.push({
+      name,
+      path: `${path}/${name}`,
+      isDir: false,
+      isSymlink: false,
+      size,
+      modified: stamp,
+      kind,
+      isArchive: isArchive(name),
+    });
+    stamp -= 5400;
+  }
+  const parent = path === "/" ? null : path.slice(0, path.lastIndexOf("/")) || "/";
+  return {
+    path,
+    parent,
+    entries,
+    totalSize: entries.reduce((sum, e) => sum + (e.isDir ? 0 : e.size), 0),
+    fileCount: entries.filter((e) => !e.isDir).length,
+    dirCount: entries.filter((e) => e.isDir).length,
+  };
+}
+
 const mockEntries = [
   { path: "docs", is_dir: true, is_symlink: false, supported: true, encrypted: false, size: 0, method: "folder" },
   { path: "docs/spec.md", is_dir: false, is_symlink: false, supported: true, encrypted: false, size: 48210, compressed_size: 12880, crc32: 1244597811, method: "LZMA2", modified: 1798000000 },
@@ -35,12 +246,16 @@ const mockEntries = [
 
 function mockArchiveInfo(path, password) {
   const lower = path.toLowerCase();
+  if (lower.includes("not-an-archive") || lower.includes("broken")) throw "invalid or corrupted archive: bad magic";
   const locked = lower.includes("locked") || lower.includes("vault") || lower.includes("encrypted");
   if (locked) {
     if (!password) throw "a password is required";
     if (password !== "krat") throw "wrong password";
   }
-  const ext = lower.includes(".") ? lower.slice(lower.lastIndexOf(".") + 1) : "7z";
+  let cleanLower = lower;
+  const isSplit = /\.001$/.test(cleanLower);
+  if (isSplit) cleanLower = cleanLower.slice(0, -4);
+  const ext = cleanLower.includes(".") ? cleanLower.slice(cleanLower.lastIndexOf(".") + 1) : "7z";
   const format = ["zip", "7z", "rar", "kgb", "zpaq"].includes(ext) ? ext : "7z";
   const solid = format !== "zip";
   const entries = mockEntries.map((entry) => {
@@ -68,7 +283,7 @@ function mockArchiveInfo(path, password) {
   const compressed = locked ? 1289033 : 1284602;
   return {
     format,
-    format_label: FORMAT_LABEL[format] || format.toUpperCase(),
+    format_label: `${FORMAT_LABEL[format] || format.toUpperCase()}${isSplit ? " · split" : ""}`,
     path,
     archive_size: compressed,
     entries,
@@ -179,14 +394,14 @@ async function mockCreate(jobId, request) {
           ? "ZPAQ"
           : `PAQ6 lineage -m${request.level == null ? 3 : request.level}`;
   const stages = [
-    { stage: "Checksumming inputs", from: 0, to: 0.08, ms: 240 },
+    { stage: "Checksumming inputs", from: 0, to: 0.08, ms: 220 },
     {
       stage: `Compressing solid stream (${compLabel})`,
       from: 0.08,
       to: 0.95,
-      ms: preset.id === "legacy-kgb" ? 2200 : 1500,
+      ms: preset.id === "legacy-kgb" ? 2000 : 1400,
     },
-    { stage: "Sealing archive", from: 0.95, to: 1, ms: 240 },
+    { stage: "Sealing archive", from: 0.95, to: 1, ms: 220 },
   ];
   for (const stageInfo of stages) {
     const steps = 6;
@@ -223,13 +438,84 @@ async function mockCreate(jobId, request) {
     bytes_in: bytesIn,
     bytes_out: bytesOut,
     ratio: bytesOut / bytesIn,
-    elapsed_ms: 2140,
+    elapsed_ms: 2040,
+    warnings: [],
+  };
+}
+
+async function mockUpdate(jobId, request) {
+  const archive = String(request.archive || "");
+  if (archive.toLowerCase().endsWith(".rar")) throw "RAR archives are read-only";
+  if (archive.toLowerCase().includes("legacy")) throw "Legacy KGB archives are read-only";
+  const job = { cancelled: false };
+  mockJobs.set(jobId, job);
+  const sources = request.sources || [];
+  const steps = 4;
+  for (let i = 0; i <= steps; i += 1) {
+    if (job.cancelled) {
+      mockJobs.delete(jobId);
+      throw "operation cancelled";
+    }
+    const frac = i / steps;
+    mockEmit("krat://progress", {
+      job_id: jobId,
+      kind: "create",
+      stage: "Updating archive entries",
+      current_path: sources[0] ? basename(sources[0]) : null,
+      bytes_done: Math.round(64000 * frac),
+      bytes_total: 64000,
+      files_done: Math.round(sources.length * frac),
+      files_total: sources.length,
+      throughput_bps: 24 * 1024 * 1024,
+      eta_secs: (1 - frac) * 0.3,
+      elapsed_secs: frac * 0.3,
+      message: null,
+    });
+    await sleep(60);
+  }
+  mockJobs.delete(jobId);
+  let cleanLower = archive.toLowerCase();
+  if (cleanLower.endsWith(".001")) cleanLower = cleanLower.slice(0, -4);
+  const ext = cleanLower.includes(".") ? cleanLower.slice(cleanLower.lastIndexOf(".") + 1) : "7z";
+  const format = ["zip", "7z", "kgb", "zpaq"].includes(ext) ? ext : "7z";
+  let added = 0;
+  for (const source of sources) {
+    const name = basename(source) || "added.txt";
+    if (!mockEntries.some((entry) => entry.path === name)) {
+      mockEntries.push({
+        path: name,
+        is_dir: false,
+        is_symlink: false,
+        supported: true,
+        encrypted: Boolean(request.password),
+        size: 1024,
+        compressed_size: 512,
+        crc32: 123456789,
+        method: format === "zip" ? "Deflate" : "Added",
+        modified: 1798010000,
+      });
+    }
+    added += 1;
+  }
+  return {
+    format,
+    destination: archive,
+    files: added,
+    dirs: 0,
+    bytes_in: 64000,
+    bytes_out: 32000,
+    ratio: 0.5,
+    elapsed_ms: 260,
     warnings: [],
   };
 }
 
 async function mockExtract(jobId, request) {
-  const info = state.open.info || mockArchiveInfo(request.archive, request.password);
+  const info = state.archive.info || mockArchiveInfo(request.archive, request.password);
+  await sleep(120);
+  if (mockConflictCount() > 0 && request.conflict === "ask") {
+    throw "conflict check was not resolved";
+  }
   const job = { cancelled: false };
   mockJobs.set(jobId, job);
   const chosen = Array.from(request.selection || []);
@@ -265,7 +551,9 @@ async function mockExtract(jobId, request) {
     files_extracted: fileEntries.length,
     dirs_created: info.entries.filter((e) => e.is_dir).length,
     bytes_written: bytesTotal,
-    entries_skipped: Math.max(0, info.entries.filter((e) => !e.is_dir && !e.is_symlink && e.supported).length - fileEntries.length),
+    entries_skipped:
+      Math.max(0, info.entries.filter((e) => !e.is_dir && !e.is_symlink && e.supported).length - fileEntries.length) +
+      (mockConflictCount() > 0 && request.conflict === "skip" ? mockConflictCount() : 0),
     elapsed_ms: 1180,
     warnings: [],
   };
@@ -310,23 +598,170 @@ async function mockTest(jobId, path, password) {
   };
 }
 
+function mockPendingRequest() {
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.get("os");
+  if (!mode) return null;
+  window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+  if (mode === "extract") {
+    return { action: "extract", paths: ["/Users/you/archives/handoff.7z"], preset: null };
+  }
+  if (mode === "compress-zip") {
+    return { action: "compress", preset: "compatible", paths: ["/Users/you/Desktop/release-plan.txt", "/Users/you/Desktop/assets"] };
+  }
+  if (mode === "compress-zpaq") {
+    return { action: "compress", preset: "extreme", paths: ["/Users/you/Desktop/release-plan.txt"] };
+  }
+  return null;
+}
+
+
+function mockShellQuote(path) {
+  return `"${String(path).replace(/"/g, '\\"')}"`;
+}
+
+function mockPreview(args) {
+  const info = mockArchiveInfo(args.path || "", args.password || "");
+  const entry = info.entries.find((item) => item.path === args.entry);
+  if (!entry) throw `entry '${args.entry}' was not found in the archive`;
+  if (entry.is_dir) throw "folders cannot be previewed";
+  if (entry.supported === false) throw `entry '${entry.path}' cannot be previewed: ${entry.unsupported_reason}`;
+  const previewable = info.format === "zip" || (info.format === "7z" && !info.solid);
+  if (!previewable) {
+    throw "Quick Look preview is available for ZIP entries and non-solid 7z archives only. This archive is solid.";
+  }
+  const name = entry.path.toLowerCase();
+  let kind = "text";
+  let text;
+  if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".gif")) {
+    kind = "hex";
+    text = "89504e47 0d0a1a0a 0000000d 49484452  ....PNG\r\n00000010 00000400 00000280 08060000   ........\r\n00000020 00f4db57 4d000000 49444154   .......W...IDAT\r\n";
+  } else if (name.endsWith("spec.md")) {
+    text = "# Handoff spec\n\nKrat keeps archives readable and extraction honest.\n\n- Hash checksums before trusting a byte\n- Stage every file to a temp name first\n- Never write outside the chosen output folder\n";
+  } else if (name.endsWith("main.rs")) {
+    text = "fn main() {\n    println!(\"Krat preview sample\");\n}\n";
+  } else if (name.endsWith("archive.rs")) {
+    text = "pub struct Archive {\n    pub entries: Vec<Entry>,\n}\n\nimpl Archive {\n    pub fn len(&self) -> usize {\n        self.entries.len()\n    }\n}\n";
+  } else if (name.endsWith("notes.txt")) {
+    text = "Meeting notes\n\nShip the archiver window first.\nThen add legacy KGB reading.\n";
+  } else if (name.endsWith("license")) {
+    text = "MIT OR Apache-2.0\n\nKrat runs entirely on this machine.\n";
+  } else {
+    text = `${entry.path}\n\nPreview sample text for the ${info.format_label || info.format} archive entry.\n`;
+  }
+  return {
+    kind,
+    text,
+    bytes_shown: entry.size,
+    total_size: entry.size,
+    truncated: false,
+  };
+}
+
+function mockDiagnose(args) {
+  const path = String(args.path || "");
+  const lower = path.toLowerCase();
+  const quoted = mockShellQuote(path);
+  const cli_test = `krat t ${quoted}`;
+  const cli_analyze = `krat analyze ${quoted}`;
+  const ext = lower.includes(".") ? lower.slice(lower.lastIndexOf(".") + 1) : null;
+  if (lower.includes("corrupt")) {
+    return {
+      path,
+      size: 1284602,
+      headHex: "37 7a bc af 27 1c 00 04 8f 2f 1c 3e 00 00 00 00",
+      detected: "7z: 7-Zip archive",
+      detectionError: null,
+      extension: "7z",
+      cliTest: cli_test,
+      cliAnalyze: cli_analyze,
+    };
+  }
+  if (lower.includes("not-an-archive") || lower.includes("notes.txt") || !ext || !["zip", "7z", "rar", "kgb", "zpaq"].includes(ext)) {
+    return {
+      path,
+      size: 4210,
+      headHex: "de ad be ef 00 01 02 03 6b 72 61 74 20 66 69 6c",
+      detected: null,
+      detectionError: "unrecognized archive signature (first bytes: de ad be ef 00 01 02 03)",
+      extension: ext,
+      cliTest: cli_test,
+      cliAnalyze: cli_analyze,
+    };
+  }
+  const labels = { zip: "ZIP: ZIP archive", "7z": "7z: 7-Zip archive", rar: "RAR: RAR 5 archive", kgb: "KGB: Krat KGB v1", zpaq: "ZPAQ: ZPAQ archive" };
+  const heads = { zip: "50 4b 03 04 14 00 00 00 08 00 21 00", "7z": "37 7a bc af 27 1c 00 04 8f 2f 1c 3e", rar: "52 61 72 21 1a 07 01 00", kgb: "4b 52 41 54 4b 47 42 01", zpaq: "37 6b 53 74 a0 31 83 d3 8c b2 28 b0 d3" };
+  return {
+    path,
+    size: 1284602,
+    headHex: heads[ext],
+    detected: labels[ext],
+    detectionError: null,
+    extension: ext,
+    cliTest: cli_test,
+    cliAnalyze: cli_analyze,
+  };
+}
+
 export async function mockInvoke(cmd, args = {}) {
   if (cmd === "get_capabilities") {
     return { version: "0.1.0", zpaq: true, platform: "web-preview", arch: "demo" };
   }
+  if (cmd === "read_directory") return mockReadDirectory(args.path);
   if (cmd === "pick_files") {
-    return [
-      "/Users/you/backups/site-2026/index.html",
-      "/Users/you/backups/site-2026/app.js",
-      "/Users/you/backups/notes.md",
-    ];
+    return ["/Users/you/Desktop/release-plan.txt", "/Users/you/Desktop/design-review.md"];
   }
-  if (cmd === "pick_folder") return "/Users/you/backups/site-2026";
-  if (cmd === "pick_archive") return "/Users/you/archives/handoff.7z";
+  if (cmd === "pick_folder") return "/Users/you/backups";
+  if (cmd === "pick_archive") {
+    const override = new URLSearchParams(window.location.search).get("pickArchive");
+    return override || "/Users/you/archives/handoff.7z";
+  }
   if (cmd === "pick_save") {
     const name = args.defaultName || `archive.${args.extension || "zip"}`;
     return `/Users/you/backups/${name}`;
   }
+  if (cmd === "install_finder_actions") {
+    mockFinderInstalled = true;
+    return {
+      installed: true,
+      paths: ["~/Library/Services/Compress with Krat (.zip).workflow", "~/Library/Services/Compress with Krat (.zpaq).workflow"],
+      message: "Preview: the desktop app would install both Finder Quick Actions for right-click compression.",
+    };
+  }
+  if (cmd === "finder_actions_status") {
+    return {
+      supported: true,
+      installed: mockFinderInstalled,
+      detail: mockFinderInstalled ? "Both Finder Quick Actions are installed." : "Finder Quick Actions are not installed.",
+    };
+  }
+  if (cmd === "set_finder_actions") {
+    mockFinderInstalled = Boolean(args.enabled);
+    return {
+      supported: true,
+      installed: mockFinderInstalled,
+      detail: mockFinderInstalled ? "Both Finder Quick Actions are installed." : "Finder Quick Actions were removed.",
+    };
+  }
+  if (cmd === "load_ui_state") return mockLoadUiState();
+  if (cmd === "save_ui_state") return mockSaveUiState(args.state);
+  if (cmd === "check_conflicts_cmd") {
+    mockArchiveInfo(args.archive || "", args.password || "");
+    const count = mockConflictCount();
+    const files = mockEntries.filter((entry) => !entry.is_dir);
+    return {
+      count,
+      total_files: files.length,
+      sample: files.slice(0, Math.min(count, 5)).map((entry) => entry.path),
+    };
+  }
+  if (cmd === "extract_and_open_cmd") {
+    mockArchiveInfo(args.archive || "", args.password || "");
+    await sleep(160);
+    return `/tmp/krat-open/${basename(args.entry || "entry.txt")}`;
+  }
+  if (cmd === "update_archive_cmd") return mockUpdate(args.jobId, args.request || {});
+  if (cmd === "take_pending_request") return mockPendingRequest();
   if (cmd === "analyze_paths_cmd") return mockAnalyze(args.jobId, args.paths || []);
   if (cmd === "create_archive_cmd") return mockCreate(args.jobId, args.request || {});
   if (cmd === "list_archive_cmd") return mockArchiveInfo(args.path || "", args.password || "");
@@ -351,6 +786,15 @@ export async function mockInvoke(cmd, args = {}) {
     }
     return 118 * 1024 * 1024;
   }
+  if (cmd === "preview_entry_cmd") return mockPreview(args);
+  if (cmd === "rename_file") {
+    const from = String(args.from || "");
+    const name = String(args.newName || "").trim();
+    if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..") throw "Enter a plain file name without folder separators.";
+    const idx = Math.max(from.lastIndexOf("/"), from.lastIndexOf("\\"));
+    return idx >= 0 ? `${from.slice(0, idx + 1)}${name}` : name;
+  }
+  if (cmd === "diagnose_file") return mockDiagnose(args);
   if (cmd === "reveal_path") return null;
   throw new Error(`Unknown command: ${cmd}`);
 }

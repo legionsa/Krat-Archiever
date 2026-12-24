@@ -1936,6 +1936,7 @@ dependencies = [
  "krat-core",
  "krat-formats",
  "krat-paq6",
+ "serde",
  "serde_json",
 ]
 

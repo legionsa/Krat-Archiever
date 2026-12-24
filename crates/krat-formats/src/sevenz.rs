@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use krat_core::{
-    collect_sources, lzma2_dict_bytes, prepare_output_path, sanitize_entry_path, ArchiveInfo,
-    BombGuard, CancelToken, CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport,
-    Format, KratError, OpenOptions, ProgressReporter, ProgressSink, Result, SecurityLimits,
-    StagedFile, TestReport,
+    collect_sources, lzma2_dict_bytes, sanitize_entry_path, ArchiveInfo, BombGuard, CancelToken,
+    CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format, KratError,
+    OpenOptions, ProgressReporter, ProgressSink, Result, SecurityLimits, StagedFile, TestReport,
 };
 use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
 use sevenz_rust2::{
@@ -18,6 +17,7 @@ use sevenz_rust2::{
 
 use crate::util::{
     check_destination, ensure_directory, is_wanted, make_selection, normalize_entry_name,
+    resolve_conflict_target, ConflictOutcome,
 };
 
 const AES_METHOD_ID: &[u8] = &[0x06, 0xf1, 0x07, 0x01];
@@ -43,7 +43,7 @@ fn coder_label(id: &[u8]) -> &'static str {
     }
 }
 
-fn map_open_7z(err: SevenZError, password_supplied: bool) -> KratError {
+pub(crate) fn map_open_7z(err: SevenZError, password_supplied: bool) -> KratError {
     match err {
         SevenZError::PasswordRequired => KratError::PasswordRequired,
         SevenZError::MaybeBadPassword(io_err) => {
@@ -433,8 +433,15 @@ fn step_extract(
         KratError::UnsafePath(msg) => KratError::UnsafePath(format!("entry '{name}': {msg}")),
         other => other,
     })?;
-    let target = prepare_output_path(&state.options.dest, &name)?;
-    let mut staged = StagedFile::create(&target, state.options.overwrite)?;
+    let policy = state.options.effective_conflict();
+    let target = match resolve_conflict_target(&state.options.dest, &name, policy)? {
+        ConflictOutcome::Skip => {
+            state.entries_skipped += 1;
+            return Ok(());
+        }
+        ConflictOutcome::Use(path) => path,
+    };
+    let mut staged = StagedFile::create(&target, true)?;
     let mut hasher = crc32fast::Hasher::new();
     let mut total = 0u64;
     loop {

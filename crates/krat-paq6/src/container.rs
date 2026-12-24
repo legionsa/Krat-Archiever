@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use krat_core::{
-    collect_sources, create_symlink, prepare_output_path, sanitize_entry_path, system_time_to_unix,
-    validate_symlink_target, ArchiveInfo, BombGuard, CancelToken, CreateOptions, CreateReport,
-    EntryMeta, ExtractOptions, ExtractReport, Format, KratError, ProgressReporter, ProgressSink,
-    Result, SecurityLimits, StagedFile, TestReport,
+    collect_sources, create_symlink, prepare_output_path, resolve_conflict_target,
+    sanitize_entry_path, system_time_to_unix, validate_symlink_target, ArchiveInfo, BombGuard,
+    CancelToken, CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format,
+    KratError, ProgressReporter, ProgressSink, Result, SecurityLimits, StagedFile, TestReport,
 };
 
 use crate::codec::{CmDecoder, CmEncoder};
@@ -484,6 +484,7 @@ impl KgbReader {
         let mut bytes_written = 0u64;
         let mut entries_skipped = 0u32;
         let mut buf = vec![0u8; 128 * 1024];
+        let policy = options.effective_conflict();
 
         for (index, entry) in header.entries.iter().enumerate() {
             cancel.check()?;
@@ -527,18 +528,17 @@ impl KgbReader {
                                 entry.path
                             ))
                         })?;
-                        let target_path = prepare_output_path(&options.dest, &entry.path)?;
+                        let Some(target_path) =
+                            resolve_conflict_target(&options.dest, &entry.path, policy)?
+                        else {
+                            entries_skipped += 1;
+                            continue;
+                        };
                         if let Ok(meta) = fs::symlink_metadata(&target_path) {
                             if meta.is_dir() {
                                 return Err(KratError::Io(io::Error::new(
                                     io::ErrorKind::AlreadyExists,
                                     format!("{} is a directory", target_path.display()),
-                                )));
-                            }
-                            if !options.overwrite {
-                                return Err(KratError::Io(io::Error::new(
-                                    io::ErrorKind::AlreadyExists,
-                                    format!("{} already exists", target_path.display()),
                                 )));
                             }
                             let _ = fs::remove_file(&target_path);
@@ -556,9 +556,13 @@ impl KgbReader {
                         break;
                     }
                     let wanted = wants(&entry.path);
-                    if wanted {
-                        let target_path = prepare_output_path(&options.dest, &entry.path)?;
-                        let mut staged = StagedFile::create(&target_path, options.overwrite)?;
+                    let resolved = if wanted {
+                        resolve_conflict_target(&options.dest, &entry.path, policy)?
+                    } else {
+                        None
+                    };
+                    if let Some(target_path) = resolved {
+                        let mut staged = StagedFile::create(&target_path, true)?;
                         let mut hasher = crc32fast::Hasher::new();
                         let mut remaining = entry.size;
                         while remaining > 0 {

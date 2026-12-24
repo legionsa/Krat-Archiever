@@ -22,6 +22,83 @@ export async function getResource(format, level) {
   return res;
 }
 
+export async function readDirectory(path) {
+  return invoke("read_directory", { path: path || null });
+}
+
+export async function pickFiles(startDir) {
+  return invoke("pick_files", { startDir: startDir || null });
+}
+
+export async function pickFolder(startDir) {
+  return invoke("pick_folder", { startDir: startDir || null });
+}
+
+export async function pickArchive() {
+  return invoke("pick_archive");
+}
+
+export async function pickSave(defaultName, extension, startDir) {
+  return invoke("pick_save", { defaultName, extension, startDir: startDir || null });
+}
+
+export async function takePendingRequest() {
+  return invoke("take_pending_request");
+}
+
+export async function installFinderActions() {
+  return invoke("install_finder_actions");
+}
+
+export async function revealPath(path) {
+  if (!IS_TAURI) {
+    showToast(`Preview: the desktop app would reveal ${basename(path)} in your file manager.`);
+    return;
+  }
+  try {
+    await invoke("reveal_path", { path });
+  } catch (err) {
+    showToast(String(err));
+  }
+}
+
+export async function loadUiState() {
+  return invoke("load_ui_state");
+}
+
+export async function saveUiState(stateObj) {
+  return invoke("save_ui_state", { state: stateObj });
+}
+
+export async function checkConflicts(archive, destination, password, selection) {
+  return invoke("check_conflicts_cmd", {
+    archive,
+    destination,
+    password: password || null,
+    selection: selection || null,
+  });
+}
+
+export async function extractAndOpen(archive, entry, password) {
+  return invoke("extract_and_open_cmd", {
+    archive,
+    entry,
+    password: password || null,
+  });
+}
+
+export async function updateArchive(request, jobId) {
+  return invoke("update_archive_cmd", { request, jobId });
+}
+
+export async function finderActionsStatus() {
+  return invoke("finder_actions_status");
+}
+
+export async function setFinderActions(enabled) {
+  return invoke("set_finder_actions", { enabled });
+}
+
 export async function setupNativeDrop(handler) {
   if (!IS_TAURI) return;
   const tauri = window.__TAURI__;
@@ -59,17 +136,5 @@ export async function setupNativeDrop(handler) {
     await tauri.event.listen("tauri://drag-leave", () => handler({ phase: "leave", paths: [] }));
   } catch (err) {
     console.warn("Krat: fallback drag-drop listener unavailable", err);
-  }
-}
-
-export async function revealPath(path) {
-  if (!IS_TAURI) {
-    showToast(`Preview: the desktop app would reveal ${basename(path)} in your file manager.`);
-    return;
-  }
-  try {
-    await invoke("reveal_path", { path });
-  } catch (err) {
-    showToast(String(err));
   }
 }

@@ -14,13 +14,13 @@ pub use analyze::{
 pub use error::{KratError, Result};
 pub use model::{
     collect_sources, human_bytes, now_unix_secs, system_time_to_unix, ArchiveInfo, CancelToken,
-    CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format, OpenOptions,
-    Preset, Progress, ProgressReporter, ProgressSink, SecurityLimits, SourceCollection,
-    SourceEntry, TestReport,
+    ConflictPolicy, CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format,
+    OpenOptions, Preset, Progress, ProgressReporter, ProgressSink, SecurityLimits,
+    SourceCollection, SourceEntry, TestReport,
 };
 pub use security::{
-    create_symlink, prepare_output_path, sanitize_entry_path, validate_symlink_target, BombGuard,
-    StagedFile,
+    create_symlink, prepare_output_path, resolve_conflict_target, sanitize_entry_path,
+    validate_symlink_target, BombGuard, StagedFile,
 };
 pub use sniff::{detect_magic, read_magic, sniff, Detection, KgbFlavor};
 pub use traits::{ArchiveReader, ArchiveWriter};

@@ -1,9 +1,30 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use krat_core::{create_symlink, prepare_output_path, KratError, Result};
+pub(crate) use krat_core::ConflictPolicy;
+use krat_core::{
+    create_symlink, prepare_output_path, resolve_conflict_target as core_resolve_conflict,
+    KratError, Result,
+};
+
+pub(crate) enum ConflictOutcome {
+    Use(PathBuf),
+    Skip,
+}
+
+pub(crate) fn resolve_conflict_target(
+    dest: &Path,
+    archive_path: &str,
+    policy: ConflictPolicy,
+) -> Result<ConflictOutcome> {
+    match core_resolve_conflict(dest, archive_path, policy)? {
+        Some(path) => Ok(ConflictOutcome::Use(path)),
+        None => Ok(ConflictOutcome::Skip),
+    }
+}
 
 pub(crate) fn make_selection(selection: &Option<Vec<String>>) -> Option<HashSet<&str>> {
     selection
@@ -42,9 +63,12 @@ pub(crate) fn place_symlink(
     dest: &Path,
     archive_path: &str,
     target: &str,
-    overwrite: bool,
-) -> Result<()> {
-    let target_path = prepare_output_path(dest, archive_path)?;
+    policy: ConflictPolicy,
+) -> Result<bool> {
+    let target_path = match resolve_conflict_target(dest, archive_path, policy)? {
+        ConflictOutcome::Skip => return Ok(false),
+        ConflictOutcome::Use(resolved) => resolved,
+    };
     if let Ok(meta) = fs::symlink_metadata(&target_path) {
         if meta.is_dir() {
             return Err(KratError::Io(io::Error::new(
@@ -52,15 +76,10 @@ pub(crate) fn place_symlink(
                 format!("{} is a directory", target_path.display()),
             )));
         }
-        if !overwrite {
-            return Err(KratError::Io(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!("{} already exists", target_path.display()),
-            )));
-        }
         let _ = fs::remove_file(&target_path);
     }
-    create_symlink(target, &target_path)
+    create_symlink(target, &target_path)?;
+    Ok(true)
 }
 
 pub(crate) fn check_destination(destination: &Path) -> Result<()> {
@@ -115,4 +134,9 @@ pub(crate) fn civil_to_unix(
         return None;
     }
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second)
+}
+
+pub(crate) fn next_temp_counter() -> u64 {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    COUNTER.fetch_add(1, Ordering::Relaxed)
 }

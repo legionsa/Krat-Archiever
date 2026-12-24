@@ -1,0 +1,74 @@
+Legacy PAQ6 fixture line 0: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 1: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 2: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 3: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 4: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 5: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 6: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 7: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 8: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 9: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 10: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 11: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 12: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 13: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 14: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 15: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 16: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 17: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 18: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 19: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 20: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 21: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 22: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 23: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 24: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 25: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 26: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 27: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 28: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 29: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 30: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 31: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 32: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 33: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 34: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 35: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 36: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 37: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 38: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 39: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 40: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 41: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 42: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 43: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 44: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 45: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 46: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 47: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 48: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 49: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 50: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 51: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 52: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 53: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 54: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 55: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 56: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()
+Legacy PAQ6 fixture line 57: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 58: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 59: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 60: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 61: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 62: the quick brown fox jumps over the lazy dog, again and again.
+Legacy PAQ6 fixture line 63: the quick brown fox jumps over the lazy dog, again and again.
+    repeated indented block with numbers 1234567890 and symbols !@#$%^&*()

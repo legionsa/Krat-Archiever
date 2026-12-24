@@ -13,281 +13,134 @@
   <a class="skip-link" href="#main">Skip to content</a>
 
   <div id="app">
-    <header class="site-nav">
-      <div class="nav-inner">
-        <button class="wordmark" type="button" data-action="go-home" aria-label="Krat, go to home">
+    <header class="topbar">
+      <div class="menubar">
+        <button class="wordmark" type="button" data-action="browse-home" aria-label="Krat home" title="Home folder">
           <span class="wordmark-brace" aria-hidden="true">{</span><span>krat</span><span class="wordmark-brace" aria-hidden="true">}</span>
         </button>
-        <nav class="nav-modes" aria-label="Archive modes">
-          <button type="button" class="nav-link cat-lilac" data-action="go-view" data-view="analyze">Analyze</button>
-          <button type="button" class="nav-link cat-green" data-action="go-view" data-view="create">Create</button>
-          <button type="button" class="nav-link cat-orange" data-action="go-view" data-view="open">Open</button>
-          <button type="button" class="nav-link cat-blue" data-action="go-view" data-view="test">Test</button>
+        <nav class="menus" aria-label="Application menu">
+          <div class="menu">
+            <button class="menu-trigger" type="button" data-menu="file" aria-haspopup="true" aria-expanded="false">File</button>
+            <div class="menu-popup" data-menu-popup="file" role="menu" hidden>
+              <button class="menu-item" type="button" role="menuitem" data-action="tool-open">Open archive…</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="browse-pick">Choose folder…</button>
+              <div class="menu-label" aria-hidden="true">Open Recent</div>
+              <div class="menu-sub" id="recent-menu-items" role="group" aria-label="Recent archives"></div>
+              <button class="menu-item" type="button" role="menuitem" data-action="clear-recent" id="clear-recent">Clear Recent Archives</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="close-archive" data-need="archive">Close archive</button>
+              <hr class="menu-rule">
+              <button class="menu-item" type="button" role="menuitem" data-action="install-finder" data-finder-action>Install Finder Quick Actions</button>
+            </div>
+          </div>
+          <div class="menu">
+            <button class="menu-trigger" type="button" data-menu="command" aria-haspopup="true" aria-expanded="false">Command</button>
+            <div class="menu-popup" data-menu-popup="command" role="menu" hidden>
+              <button class="menu-item" type="button" role="menuitem" data-action="tool-add">Compress with Krat…</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="archive-add" data-need="archive">Add to archive…</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="preview-entry" data-need="archive-single">Quick Look preview</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="open-selected-entry" data-need="archive-single">Open selected entry</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="tool-extract" data-need="extractable">Extract to…</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="tool-test" data-need="archive">Verify archive</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="tool-analyze" data-need="browser">Analyze selection…</button>
+              <hr class="menu-rule">
+              <button class="menu-item" type="button" role="menuitem" data-action="stop-job" data-need="job">Stop current job</button>
+            </div>
+          </div>
+          <div class="menu">
+            <button class="menu-trigger" type="button" data-menu="tools" aria-haspopup="true" aria-expanded="false">Tools</button>
+            <div class="menu-popup" data-menu-popup="tools" role="menu" hidden>
+              <button class="menu-item" type="button" role="menuitem" data-action="open-preferences">Preferences…<span class="menu-shortcut" aria-hidden="true">⌘,</span></button>
+              <hr class="menu-rule">
+              <button class="menu-item" type="button" role="menuitem" data-action="tool-analyze" data-need="browser">Analyzer…</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="new-archive">New archive…</button>
+              <hr class="menu-rule">
+              <button class="menu-item" type="button" role="menuitem" data-action="install-finder" data-finder-action>Install Finder Quick Actions</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="reveal-current">Reveal current folder</button>
+            </div>
+          </div>
+          <div class="menu">
+            <button class="menu-trigger" type="button" data-menu="help" aria-haspopup="true" aria-expanded="false">Help</button>
+            <div class="menu-popup" data-menu-popup="help" role="menu" hidden>
+              <button class="menu-item" type="button" role="menuitem" data-action="about-open">About Krat</button>
+            </div>
+          </div>
         </nav>
-        <div class="nav-meta">
+        <div class="topbar-meta">
           <span id="demo-badge" class="nav-demo" hidden>preview data</span>
           <span class="nav-version" id="nav-version">v0.1.0 · Rust</span>
         </div>
       </div>
+
+      <div class="toolbar" role="toolbar" aria-label="Archive actions">
+        <button class="tool-btn" type="button" id="tool-add" data-action="tool-add" title="Create an archive from selected items">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 10.5v5.5M9.25 13.25h5.5"/></svg>
+          <span class="tool-label">Add</span>
+        </button>
+        <button class="tool-btn cat-orange" type="button" id="tool-extract" data-action="tool-extract" title="Extract selected entries">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 9v6.2M9.4 12.8 12 15.4l2.6-2.6"/></svg>
+          <span class="tool-label">Extract to</span>
+        </button>
+        <button class="tool-btn cat-blue" type="button" id="tool-test" data-action="tool-test" title="Verify archive integrity">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 5.5 6v5.2c0 4 2.8 6.8 6.5 8.3 3.7-1.5 6.5-4.3 6.5-8.3V6z"/><path d="m9 11.5 2.2 2.2 3.8-3.9"/></svg>
+          <span class="tool-label">Test</span>
+        </button>
+        <button class="tool-btn cat-lilac" type="button" id="tool-analyze" data-action="tool-analyze" title="Forecast entropy, ratio and RAM">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19V11M9.5 19V5.5M14.5 19v-9M19.5 19V8"/></svg>
+          <span class="tool-label">Analyze</span>
+        </button>
+        <span class="tool-sep" aria-hidden="true"></span>
+        <button class="tool-btn" type="button" id="tool-open" data-action="tool-open" title="Open an archive">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg>
+          <span class="tool-label">Open archive</span>
+        </button>
+        <button class="tool-btn" type="button" id="tool-up" data-action="tool-up" title="Up one level">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/></svg>
+          <span class="tool-label">Up</span>
+        </button>
+        <span class="toolbar-spacer"></span>
+        <span class="toolbar-hint" id="toolbar-hint">Right-click any file in Finder for Compress with Krat</span>
+      </div>
     </header>
 
-    <main id="main" tabindex="-1">
-      <section id="view-home" class="view home-view" data-view-panel="home" aria-labelledby="hero-title">
-        <div class="hero">
-          <div class="hero-blobs" aria-hidden="true">
-            <span class="blob blob-a"></span>
-            <span class="blob blob-b"></span>
-            <span class="blob blob-c"></span>
-            <span class="blob blob-d"></span>
-          </div>
-          <div class="hero-inner container">
-            <p class="eyebrow hero-eyebrow">{ Krat: the KGB Archiver legacy, rebuilt in Rust }</p>
-            <h1 id="hero-title" class="hero-display">Squeeze<br><span class="hero-line">everything<span class="hero-period">.</span></span></h1>
-            <div class="hero-foot">
-              <p class="hero-lede">A memory-safe archiver for ZIP, 7z, RAR, KGB and ZPAQ. Krat reads entropy and forecasts the ratio and peak RAM in both directions before it starts a slow run.</p>
-              <div class="hero-actions">
-                <button class="pill pill-lg pill-primary" type="button" data-action="hero-analyze">Choose files to analyze</button>
-                <button class="pill pill-lg" type="button" data-action="hero-open">Open an archive</button>
-              </div>
-              <p class="hero-hint">or drop files or an archive anywhere in this window</p>
-            </div>
-            <ul class="hero-facts" aria-label="What Krat guarantees">
-              <li>Clean-room PAQ6 lineage codec</li>
-              <li>Zip Slip and bomb guards on by default</li>
-              <li>No network calls, no telemetry</li>
-            </ul>
-          </div>
+    <main id="main" class="workspace" tabindex="-1">
+      <div class="pathbar">
+        <button class="icon-btn path-up" type="button" data-action="tool-up" aria-label="Up one level" title="Up one level">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/></svg>
+        </button>
+        <div class="path-field">
+          <span class="path-icon" id="path-icon" aria-hidden="true"></span>
+          <div id="path-crumbs" class="path-crumbs"></div>
+          <input id="path-input" class="path-input" type="text" spellcheck="false" autocomplete="off" aria-label="Current folder or archive path" hidden>
+          <button id="path-edit" class="icon-btn path-edit" type="button" aria-label="Type a path" title="Type a path (Cmd+L)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 1-4.2L16.6 4.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L9.2 18z"/><path d="m14.8 6 3.2 3.2"/></svg>
+          </button>
+          <div class="path-tags" id="path-tags"></div>
         </div>
+        <input id="entry-filter" class="filter-input" type="search" placeholder="Filter entries" aria-label="Filter archive entries" autocomplete="off" spellcheck="false" hidden>
+        <button id="path-pick-folder" class="pill pill-sm" type="button" data-action="browse-pick">Go to folder</button>
+        <button id="path-close-archive" class="pill pill-sm" type="button" data-action="close-archive" hidden>Close archive</button>
+      </div>
 
-        <div class="tools container">
-          <p class="eyebrow">{ Four things Krat does }</p>
-          <div class="tool" data-tool="analyze">
-            <div class="tool-art" aria-hidden="true"><span class="shape shape-lilac"></span></div>
-            <div class="tool-copy">
-              <span class="cat cat-lilac">Analyze</span>
-              <h2 class="tool-title">Know before you squeeze.</h2>
-              <p class="tool-body">Order-0 and order-1 entropy, a content-defined dedup estimate and peak RAM for both compression and extraction. Measured from up to a 64 MB sample, usually in well under a second.</p>
-              <button class="pill" type="button" data-action="go-view" data-view="analyze">Analyze a folder</button>
-            </div>
-          </div>
-          <hr class="hairline">
-          <div class="tool tool-reverse" data-tool="create">
-            <div class="tool-art" aria-hidden="true"><span class="shape shape-green"></span></div>
-            <div class="tool-copy">
-              <span class="cat cat-green">Create</span>
-              <h2 class="tool-title">Four presets. One honest promise.</h2>
-              <p class="tool-body">Compatible writes ZIP. Balanced writes a solid 7z LZMA2 stream. Extreme writes ZPAQ through libzpaq. Legacy KGB writes the PAQ6 lineage .kgb stream with memory presets from 1.5 MB to 1.6 GB, and shows you the RAM before you commit.</p>
-              <button class="pill" type="button" data-action="go-view" data-view="create">Set up an archive</button>
-            </div>
-          </div>
-          <hr class="hairline">
-          <div class="tool" data-tool="open">
-            <div class="tool-art" aria-hidden="true"><span class="shape shape-orange"></span></div>
-            <div class="tool-copy">
-              <span class="cat cat-orange">Open</span>
-              <h2 class="tool-title">Look inside before you unpack.</h2>
-              <p class="tool-body">Search entries, read methods and flags, and see which RAR members cannot be decoded before a byte is written. Extract only what you pick. Every file is staged to a temp name, checked against its CRC, then moved into place.</p>
-              <button class="pill" type="button" data-action="go-view" data-view="open">Open an archive</button>
-            </div>
-          </div>
-          <hr class="hairline">
-          <div class="tool tool-reverse" data-tool="test">
-            <div class="tool-art" aria-hidden="true"><span class="shape shape-blue"></span></div>
-            <div class="tool-copy">
-              <span class="cat cat-blue">Test</span>
-              <h2 class="tool-title">Check every byte.</h2>
-              <p class="tool-body">Verify stored checksums without writing to disk. Krat reads every entry of ZIP, 7z, RAR, KGB and ZPAQ archives and reports failures file by file, including whole-archive ZPAQ checks through libzpaq's own test mode.</p>
-              <button class="pill" type="button" data-action="go-view" data-view="test">Verify an archive</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="formats container">
-          <p class="eyebrow">{ What it reads and writes }</p>
-          <div class="formats-head">
-            <h2 class="section-title">Five formats under one dark roof.</h2>
-            <p class="section-note">RAR creation is intentionally absent: the RAR algorithm is proprietary, and RARLAB's UnRAR license forbids building an encoder from its code. Krat reads RAR with the pure-Rust rarchive crate instead.</p>
-          </div>
-          <dl class="format-list">
-            <div class="format-row">
-              <dt>ZIP</dt>
-              <dd><span class="role role-both">Read and write</span> Deflate output with selectable level, ZIP64 and WinZip AES-256 encryption. Stored, Deflate, Bzip2, Zstd, LZMA, XZ and PPMd entries read back.</dd>
-            </div>
-            <div class="format-row">
-              <dt>7z</dt>
-              <dd><span class="role role-both">Read and write</span> Solid LZMA2 writing with an optional AES-256 encrypted header. Reads LZMA, LZMA2, PPMd and BZip2 streams, including solid blocks.</dd>
-            </div>
-            <div class="format-row">
-              <dt>RAR</dt>
-              <dd><span class="role role-read">Read only</span> RAR 1.5 through 5.x, solid streams, AES-256 and volumes. Unsupported members, such as RAR 7 dictionaries over 4 GB, are named before decoding starts.</dd>
-            </div>
-            <div class="format-row">
-              <dt>KGB</dt>
-              <dd><span class="role role-both">Read and write</span> A clean-room Rust context-mixing stream in a versioned KGB v1 container, with -m0 to -m9 memory presets and optional XChaCha20-Poly1305 encryption keyed by Argon2id. Legacy KGB 1.x and 2 beta streams are detected and reported honestly, not silently misread.</dd>
-            </div>
-            <div class="format-row">
-              <dt>ZPAQ</dt>
-              <dd><span class="role role-both">Read and write</span> JIDAC archives handled by libzpaq through the zpaq Cargo feature. Create, list, verify and extract, including native -key encryption. Enabled in this desktop build.</dd>
-            </div>
-          </dl>
-        </div>
+      <section class="list-area" aria-label="Files">
+        <div id="list-content"></div>
       </section>
 
-      <section id="view-analyze" class="view workspace" data-view-panel="analyze" hidden aria-labelledby="analyze-title">
-        <div class="container">
-          <header class="view-head">
-            <p class="eyebrow">{ Measure first }</p>
-            <div class="view-title-row">
-              <div>
-                <span class="cat cat-lilac">Analyze</span>
-                <h1 class="view-title" id="analyze-title">Know before you squeeze.</h1>
-              </div>
-              <p class="view-intro">Entropy, dedup and peak RAM for every preset, computed before a single byte is compressed.</p>
-            </div>
-          </header>
-          <div class="analyze-layout">
-            <section class="panel sources-panel" aria-labelledby="analyze-sources-title">
-              <div class="panel-head">
-                <h2 class="panel-title" id="analyze-sources-title">Sources</h2>
-                <div class="panel-actions">
-                  <button class="pill pill-sm" type="button" data-action="analyze-add-files">Add files</button>
-                  <button class="pill pill-sm" type="button" data-action="analyze-add-folder">Add folder</button>
-                  <button class="text-btn" type="button" data-action="analyze-clear">Clear</button>
-                </div>
-              </div>
-              <div id="analyze-sources" class="sources-list"></div>
-            </section>
-            <section id="analyze-output" class="analyze-output" aria-live="polite"></section>
+      <div id="drawer-scrim" class="drawer-scrim" hidden></div>
+      <aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+        <div class="drawer-head">
+          <div class="drawer-heading">
+            <p class="eyebrow" id="drawer-eyebrow">{ }</p>
+            <h2 class="drawer-title" id="drawer-title"></h2>
           </div>
+          <button class="icon-btn drawer-close" id="drawer-close" type="button" data-action="drawer-close" aria-label="Close panel">×</button>
         </div>
-      </section>
-
-      <section id="view-create" class="view workspace" data-view-panel="create" hidden aria-labelledby="create-title">
-        <div class="container">
-          <header class="view-head">
-            <p class="eyebrow">{ Squeeze it }</p>
-            <div class="view-title-row">
-              <div>
-                <span class="cat cat-green">Create</span>
-                <h1 class="view-title" id="create-title">Pick a preset and go.</h1>
-              </div>
-              <p class="view-intro">The form shows real RAM numbers for the level you choose. Cancel is always on the table while it runs.</p>
-            </div>
-          </header>
-          <div class="create-layout">
-            <section class="panel create-form-panel" aria-label="Archive setup">
-              <div class="field-block">
-                <div class="panel-head">
-                  <h2 class="panel-title">Sources</h2>
-                  <div class="panel-actions">
-                    <button class="pill pill-sm" type="button" data-action="create-add-files">Add files</button>
-                    <button class="pill pill-sm" type="button" data-action="create-add-folder">Add folder</button>
-                    <button class="text-btn" type="button" data-action="create-clear">Clear</button>
-                  </div>
-                </div>
-                <div id="create-sources" class="sources-list compact"></div>
-              </div>
-              <hr class="hairline">
-              <fieldset class="field-block preset-fieldset">
-                <legend class="panel-title">Preset</legend>
-                <div id="create-presets" class="preset-list"></div>
-              </fieldset>
-              <hr class="hairline">
-              <div class="field-block">
-                <label class="field-label" for="create-dest">Save archive to</label>
-                <div class="input-row">
-                  <input id="create-dest" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="Choose a destination">
-                  <button class="pill pill-sm" type="button" data-action="create-pick-dest">Choose location</button>
-                </div>
-                <p class="field-hint" id="create-dest-hint"></p>
-              </div>
-              <div class="field-row">
-                <div class="field-block">
-                  <label class="field-label" for="create-level">Level</label>
-                  <select id="create-level" class="select-input"></select>
-                  <p class="field-hint" id="create-level-hint"></p>
-                </div>
-                <div class="field-block">
-                  <label class="field-label" for="create-password">Password <span class="field-hint-inline">optional</span></label>
-                  <input id="create-password" class="text-input" type="password" autocomplete="new-password" placeholder="Leave empty for no encryption">
-                </div>
-              </div>
-              <p class="field-hint" id="create-crypto-hint"></p>
-              <div class="form-actions">
-                <button class="pill pill-primary" type="button" id="create-start" data-action="create-start">Start compression</button>
-                <span class="field-hint" id="create-blocker"></span>
-              </div>
-            </section>
-            <section id="create-job" class="create-job" aria-live="polite"></section>
-          </div>
-        </div>
-      </section>
-
-      <section id="view-open" class="view workspace" data-view-panel="open" hidden aria-labelledby="open-title">
-        <div class="container">
-          <header class="view-head">
-            <p class="eyebrow">{ Unpack safely }</p>
-            <div class="view-title-row">
-              <div>
-                <span class="cat cat-orange">Open</span>
-                <h1 class="view-title" id="open-title">Look inside first.</h1>
-              </div>
-              <p class="view-intro">Read entries, pick what you need, and extract through temp files that only move into place after the CRC matches.</p>
-            </div>
-          </header>
-          <div id="open-body"></div>
-        </div>
-      </section>
-
-      <section id="view-test" class="view workspace" data-view-panel="test" hidden aria-labelledby="test-title">
-        <div class="container">
-          <header class="view-head">
-            <p class="eyebrow">{ Check every byte }</p>
-            <div class="view-title-row">
-              <div>
-                <span class="cat cat-blue">Test</span>
-                <h1 class="view-title" id="test-title">Trust, then verify.</h1>
-              </div>
-              <p class="view-intro">Read every entry and compare it with the checksums stored in the archive. Nothing is written to disk.</p>
-            </div>
-          </header>
-          <div class="test-layout">
-            <section class="panel test-controls" aria-label="Archive to verify">
-              <div class="field-block">
-                <label class="field-label" for="test-path">Archive</label>
-                <div class="input-row">
-                  <input id="test-path" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="Choose a .zip, .7z, .rar, .kgb or .zpaq archive">
-                  <button class="pill pill-sm" type="button" data-action="test-pick">Choose archive</button>
-                </div>
-              </div>
-              <div class="field-block">
-                <label class="field-label" for="test-password">Password <span class="field-hint-inline">only if encrypted</span></label>
-                <input id="test-password" class="text-input" type="password" autocomplete="off" placeholder="Leave empty for unencrypted archives">
-              </div>
-              <div id="test-info" class="test-info"></div>
-              <div class="form-actions">
-                <button class="pill pill-primary" type="button" id="test-start" data-action="test-start">Verify archive</button>
-                <button class="pill" type="button" data-action="test-cancel" id="test-cancel" hidden>Cancel</button>
-              </div>
-            </section>
-            <section id="test-result" class="test-result" aria-live="polite"></section>
-          </div>
-        </div>
-      </section>
+        <div class="drawer-body" id="drawer-body"></div>
+      </aside>
     </main>
 
-    <footer class="site-footer">
-      <div class="container footer-inner">
-        <div>
-          <p class="wordmark footer-mark" aria-hidden="true"><span class="wordmark-brace">{</span><span>krat</span><span class="wordmark-brace">}</span></p>
-          <p class="footer-copy">A memory-safe archiver continuing the KGB Archiver legacy. MIT OR Apache-2.0. Runs entirely on this machine: no telemetry, no network calls.</p>
-        </div>
-        <ul class="footer-facts">
-          <li><span class="footer-key">Codec</span> Clean-room PAQ6 lineage, plus LZMA2 through sevenz-rust2 and context mixing through libzpaq.</li>
-          <li><span class="footer-key">Guards</span> Path traversal rejection, symlink refusal by default, decompression-bomb caps, staged extraction.</li>
-          <li><span class="footer-key">Stack</span> Rust workspace with a Tauri 2 shell. Core crates forbid unsafe code.</li>
-        </ul>
-      </div>
+    <footer class="statusbar">
+      <span class="status-left" id="status-left">Loading…</span>
+      <span class="status-right" id="status-right"></span>
     </footer>
   </div>
 
@@ -295,7 +148,7 @@
     <div class="drop-card">
       <p class="eyebrow drop-eyebrow">{ Drop it }</p>
       <p class="drop-title">Let go to hand these to Krat.</p>
-      <p class="drop-hint">Folders and loose files start an analysis. An archive opens in the extractor.</p>
+      <p class="drop-hint">An archive opens in the extractor. Files and folders open in the compressor.</p>
     </div>
   </div>
 
@@ -313,6 +166,44 @@
           <button class="pill" type="button" data-action="modal-cancel">Cancel</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <div id="about-modal" class="modal-backdrop" hidden>
+    <div class="modal about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <p class="eyebrow">{ About }</p>
+      <h2 class="modal-title" id="about-title"><span class="wordmark-brace">{</span>krat<span class="wordmark-brace">}</span></h2>
+      <p class="modal-message">A memory-safe archiver continuing the KGB Archiver legacy.</p>
+      <dl class="about-facts">
+        <div><dt>Version</dt><dd id="about-version">0.1.0</dd></div>
+        <div><dt>Stack</dt><dd>Rust workspace, Tauri 2, clean-room PAQ6 lineage codec</dd></div>
+        <div><dt>License</dt><dd>MIT OR Apache-2.0</dd></div>
+        <div><dt>Privacy</dt><dd>No network calls, no telemetry. Everything runs on this machine.</dd></div>
+        <div><dt>Finder</dt><dd>Quick Actions: Compress with Krat (.zip) and Compress with Krat (.zpaq). Double-click a .rar, .kgb or .zpaq file to extract it here.</dd></div>
+      </dl>
+      <div class="modal-actions">
+        <button class="pill pill-primary" type="button" data-action="install-finder" id="about-install-finder" data-finder-action>Install Finder Quick Actions</button>
+        <button class="pill" type="button" data-action="about-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="preview-modal" class="modal-backdrop" hidden>
+    <div class="modal preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+      <div class="preview-head">
+        <div>
+          <p class="eyebrow">{ Quick Look }</p>
+          <h2 class="modal-title" id="preview-title">Preview</h2>
+        </div>
+        <button class="icon-btn" type="button" data-action="preview-close" aria-label="Close preview">×</button>
+      </div>
+      <div id="preview-meta" class="preview-meta"></div>
+      <div id="preview-content" class="preview-content" tabindex="0"></div>
+      <div class="modal-actions">
+        <button class="pill pill-primary" type="button" data-action="preview-open" id="preview-open">Open with default app</button>
+        <button class="pill" type="button" data-action="preview-extract" id="preview-extract">Extract this file</button>
+        <button class="pill" type="button" data-action="preview-close">Close</button>
+      </div>
     </div>
   </div>
 

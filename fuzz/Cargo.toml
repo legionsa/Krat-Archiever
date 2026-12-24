@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "krat-fuzz"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libfuzzer-sys = "0.4"
+krat-core = { path = "../crates/krat-core" }
+krat-formats = { path = "../crates/krat-formats" }
+krat-paq6 = { path = "../crates/krat-paq6" }
+tempfile = "3"
+
+[[bin]]
+name = "fuzz_sniff"
+path = "src/fuzz_sniff.rs"
+
+[[bin]]
+name = "fuzz_open_archive"
+path = "src/fuzz_open_archive.rs"
+
+[[bin]]
+name = "fuzz_legacy_paq6"
+path = "src/fuzz_legacy_paq6.rs"
+
+[profile.release]
+opt-level = 3

@@ -10,6 +10,15 @@ use walkdir::WalkDir;
 
 use crate::error::{KratError, Result};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictPolicy {
+    #[default]
+    Overwrite,
+    Skip,
+    Rename,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
@@ -532,6 +541,7 @@ pub struct ExtractOptions {
     pub dest: PathBuf,
     pub selection: Option<Vec<String>>,
     pub overwrite: bool,
+    pub conflict: ConflictPolicy,
     pub limits: SecurityLimits,
 }
 
@@ -541,7 +551,16 @@ impl ExtractOptions {
             dest: dest.into(),
             selection: None,
             overwrite: true,
+            conflict: ConflictPolicy::default(),
             limits: SecurityLimits::default(),
+        }
+    }
+
+    pub fn effective_conflict(&self) -> ConflictPolicy {
+        if !self.overwrite && self.conflict == ConflictPolicy::Overwrite {
+            ConflictPolicy::Skip
+        } else {
+            self.conflict
         }
     }
 }

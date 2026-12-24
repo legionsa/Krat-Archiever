@@ -1,4 +1,4 @@
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::sync::OnceLock;
 
 use krat_core::{KratError, Result, PAQ6_MEMORY_MB};
@@ -8,6 +8,7 @@ const STATE_INIT: u32 = 0x8000_0000;
 const COUNT_CAP: usize = 160;
 const WEIGHT_LIMIT: i32 = 1 << 20;
 const MIX_SHIFT: i32 = 12;
+const IO_BUF: usize = 256 * 1024;
 
 struct Tables {
     stretch: [i16; 4096],
@@ -522,22 +523,19 @@ impl Predictor {
         self.set_a = (c0 as usize) & 0xff;
         self.set_b = prev_byte as usize;
 
-        let p_a = {
-            let weights = &self.wa[self.set_a * self.n_inputs..(self.set_a + 1) * self.n_inputs];
-            let mut dot: i64 = 0;
-            for (w, x) in weights.iter().zip(self.stretch_in.iter()) {
-                dot += (*w as i64) * (*x as i64);
-            }
-            self.squash((dot >> 16) as i32)
-        };
-        let p_b = {
-            let weights = &self.wb[self.set_b * self.n_inputs..(self.set_b + 1) * self.n_inputs];
-            let mut dot: i64 = 0;
-            for (w, x) in weights.iter().zip(self.stretch_in.iter()) {
-                dot += (*w as i64) * (*x as i64);
-            }
-            self.squash((dot >> 16) as i32)
-        };
+        let n = self.n_inputs;
+        let wa_row = &self.wa[self.set_a * n..(self.set_a + 1) * n];
+        let wb_row = &self.wb[self.set_b * n..(self.set_b + 1) * n];
+        let stretch_in = &self.stretch_in;
+        let mut dot_a: i64 = 0;
+        let mut dot_b: i64 = 0;
+        for (i, &st) in stretch_in.iter().enumerate() {
+            let x = st as i64;
+            dot_a += wa_row[i] as i64 * x;
+            dot_b += wb_row[i] as i64 * x;
+        }
+        let p_a = self.squash((dot_a >> 16) as i32);
+        let p_b = self.squash((dot_b >> 16) as i32);
         self.p_a = p_a;
         self.p_b = p_b;
         let p_mix = ((p_a + p_b) >> 1).clamp(1, 4095);
@@ -563,20 +561,23 @@ impl Predictor {
     fn update(&mut self, bit: u8) {
         let y12 = (bit as i32) << 12;
         let n = self.n_inputs;
-        update_weights(
-            &mut self.wa,
-            self.set_a,
-            n,
-            &self.stretch_in,
-            y12 - self.p_a,
-        );
-        update_weights(
-            &mut self.wb,
-            self.set_b,
-            n,
-            &self.stretch_in,
-            y12 - self.p_b,
-        );
+        let base_a = self.set_a * n;
+        let base_b = self.set_b * n;
+        let err_a = y12 - self.p_a;
+        let err_b = y12 - self.p_b;
+        let wa = &mut self.wa;
+        let wb = &mut self.wb;
+        let stretch_in = &self.stretch_in;
+        for (i, &st) in stretch_in.iter().take(n).enumerate() {
+            let idx_a = base_a + i;
+            let delta_a = (err_a * st) >> MIX_SHIFT;
+            let w_a = wa[idx_a] + delta_a;
+            wa[idx_a] = w_a.clamp(-WEIGHT_LIMIT, WEIGHT_LIMIT);
+            let idx_b = base_b + i;
+            let delta_b = (err_b * st) >> MIX_SHIFT;
+            let w_b = wb[idx_b] + delta_b;
+            wb[idx_b] = w_b.clamp(-WEIGHT_LIMIT, WEIGHT_LIMIT);
+        }
 
         let target: i32 = if bit == 1 { 65535 } else { 0 };
         let base = self.apm_ctx * 33;
@@ -627,21 +628,11 @@ impl Predictor {
     }
 }
 
-#[inline(always)]
-fn update_weights(weights: &mut [i32], set: usize, n: usize, st: &[i32], err: i32) {
-    let base = set * n;
-    for i in 0..n {
-        let delta = (err * st[i]) >> MIX_SHIFT;
-        let w = weights[base + i] + delta;
-        weights[base + i] = w.clamp(-WEIGHT_LIMIT, WEIGHT_LIMIT);
-    }
-}
-
 pub struct CmEncoder<W: Write> {
     predictor: Predictor,
     low: u32,
     high: u32,
-    out: W,
+    out: BufWriter<W>,
 }
 
 impl<W: Write> CmEncoder<W> {
@@ -651,7 +642,7 @@ impl<W: Write> CmEncoder<W> {
             predictor,
             low: 0,
             high: u32::MAX,
-            out,
+            out: BufWriter::with_capacity(IO_BUF, out),
         })
     }
 
@@ -687,7 +678,10 @@ impl<W: Write> CmEncoder<W> {
     pub fn finish(mut self) -> Result<W> {
         self.out.write_all(&self.low.to_be_bytes())?;
         self.out.flush()?;
-        Ok(self.out)
+        self
+            .out
+            .into_inner()
+            .map_err(|e| KratError::Io(e.into_error()))
     }
 }
 
@@ -696,11 +690,12 @@ pub struct CmDecoder<R: Read> {
     low: u32,
     high: u32,
     x: u32,
-    input: R,
+    input: BufReader<R>,
 }
 
 impl<R: Read> CmDecoder<R> {
-    pub fn new(mut input: R, level: u8) -> Result<Self> {
+    pub fn new(input: R, level: u8) -> Result<Self> {
+        let mut input = BufReader::with_capacity(IO_BUF, input);
         let predictor = Predictor::new(level)?;
         let mut x = 0u32;
         for _ in 0..4 {

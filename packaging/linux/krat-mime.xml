@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-kgb">
+    <comment>KGB archive</comment>
+    <glob pattern="*.kgb"/>
+    <magic priority="50">
+      <match type="string" value="KRATKGB" offset="0"/>
+      <match type="string" value="KGB_arch" offset="0"/>
+      <match type="string" value="KGB2" offset="0"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-zpaq">
+    <comment>ZPAQ archive</comment>
+    <glob pattern="*.zpaq"/>
+    <magic priority="50">
+      <match type="string" value="zPQ" offset="0"/>
+    </magic>
+  </mime-type>
+</mime-info>
