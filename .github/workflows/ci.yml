@@ -73,7 +73,9 @@ jobs:
         run: npm ci
         working-directory: apps/krat-gui
       - name: Syntax check bundled JS
-        run: node --check dist/js/*.js
+        run: |
+          for f in dist/js/*.js; do node --check "$f"; done
+        working-directory: apps/krat-gui
       - name: Tauri build smoke (app bundle)
         run: npm run build -- --bundles app
         working-directory: apps/krat-gui
