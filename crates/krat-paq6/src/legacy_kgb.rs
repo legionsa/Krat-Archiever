@@ -432,12 +432,14 @@ fn create_temp_file() -> Result<(PathBuf, File)> {
     for _ in 0..64 {
         let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = directory.join(format!("{TEMP_PREFIX}{pid}-{stamp}-{counter}"));
-        match OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&path)
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(KratError::Io(error)),

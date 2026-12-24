@@ -3,7 +3,7 @@ use libfuzzer_sys::fuzz_target;
 use std::io::Cursor;
 
 fuzz_target!(|data: &[u8]| {
-    if data.is_empty() {
+    if data.len() < 2 || data.len() > 1024 * 1024 {
         return;
     }
     let mem = (data[0] % 7) as u8; // 0..=6 memory preset

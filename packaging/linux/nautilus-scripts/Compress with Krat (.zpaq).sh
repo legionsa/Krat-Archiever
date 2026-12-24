@@ -13,5 +13,5 @@ fi
 for path in "$@"; do
   [[ -e "$path" ]] || continue
   out="${path}.zpaq"
-  "$KRAT_BIN" c "$path" --preset extreme -o "$out"
+  "$KRAT_BIN" c --preset extreme -o "$out" -- "$path"
 done

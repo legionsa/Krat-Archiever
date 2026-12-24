@@ -1,6 +1,6 @@
 cask "krat" do
-  version "0.1.0"
-  sha256 "6c7a6083057d87425da43e49811c7ac3591e3c66ed1d9f532f90c5bd6e991a8f"
+  version "0.2.0"
+  sha256 "71f31a8f01bfafb705342264d12f52629a9c2fda1d982377a7fc917b013af285"
 
   url "https://github.com/krat-archiver/krat/releases/download/v#{version}/Krat_#{version}_universal.dmg",
       verified: "github.com/krat-archiver/krat/"
@@ -11,14 +11,10 @@ cask "krat" do
   app "Krat.app"
 
   caveats <<~EOS
-    Krat installs the Krat.app bundle. The `krat` CLI is not symlinked into
-    your PATH by the cask. To use the CLI, add the app bundle to PATH or run:
+    Krat installs the Krat.app desktop bundle. The `krat` command-line tool is
+    built separately from the source repository and is not bundled in the app.
 
-      /Applications/Krat.app/Contents/MacOS/krat
-
-    (or create your own symlink, e.g. sudo ln -s .../krat /usr/local/bin/krat).
-
-    Notarization and automatic updates require maintainer signing credentials
-    and are not performed by this cask. See docs/DISTRIBUTION.md.
+    This local/cask artifact is ad-hoc signed unless a maintainer-notarized
+    release asset is published. See docs/DISTRIBUTION.md for signing details.
   EOS
 end

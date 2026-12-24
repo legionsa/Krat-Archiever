@@ -3,7 +3,7 @@
 | Field | Value |
 | :--- | :--- |
 | **Product Name** | **Krat** (modern Rust successor to KGB Archiver) |
-| **Document Status** | v1.0 implemented baseline (v0.1.0) |
+| **Document Status** | v0.2.0 implemented baseline |
 | **Target Platforms** | Windows 10/11, Linux, macOS (CLI + Tauri 2 desktop GUI) |
 | **Core Stack** | Rust stable (Cargo workspace) + Tauri 2 |
 | **License** | MIT OR Apache-2.0 (clean-room rewrite; avoids GPL-2.0-only lock-in) |

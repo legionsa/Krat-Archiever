@@ -285,7 +285,22 @@ fn split_archive_parts_open_and_extract() {
 
     if let Some(second) = part_list.get(1) {
         let second = second["path"].as_str().unwrap();
-        let output = krat().args(["l", second]).output().unwrap();
+        let second_list = run_json(&["--json", "l", second]);
+        assert!(second_list["format_label"]
+            .as_str()
+            .unwrap()
+            .contains("split"));
+        let second_out = tmp.join("out-from-second");
+        run_json(&["--json", "x", second, "-o", second_out.to_str().unwrap()]);
+        assert_eq!(
+            fs::read_to_string(second_out.join("payload.txt")).unwrap(),
+            content
+        );
+        let lone_dir = tmp.join("lone");
+        fs::create_dir_all(&lone_dir).unwrap();
+        let lone = lone_dir.join("payload.zip.002");
+        fs::copy(second, &lone).unwrap();
+        let output = krat().args(["l", lone.to_str().unwrap()]).output().unwrap();
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains(".001"));
     }

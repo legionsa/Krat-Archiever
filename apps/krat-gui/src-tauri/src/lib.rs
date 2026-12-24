@@ -832,13 +832,12 @@ async fn preview_entry_cmd(
 #[tauri::command]
 fn rename_file(from: String, new_name: String) -> Result<String, String> {
     let new_name = new_name.trim();
-    if new_name.is_empty()
-        || new_name == "."
-        || new_name == ".."
-        || new_name.contains('/')
-        || new_name.contains('\\')
-        || new_name.contains('\0')
-    {
+    if new_name.contains('/') || new_name.contains('\\') {
+        return Err("Enter a plain file name without folder separators.".into());
+    }
+    let sanitized = krat_core::sanitize_entry_path(new_name)
+        .map_err(|err| format!("Invalid file name: {err}"))?;
+    if sanitized.components().count() != 1 || sanitized.as_os_str() != new_name {
         return Err("Enter a plain file name without folder separators.".into());
     }
     let from_path = PathBuf::from(&from);
@@ -1120,6 +1119,26 @@ pub fn open_command_for(path: &Path) -> (String, Vec<std::ffi::OsString>) {
     ("open".into(), vec![path.as_os_str().to_os_string()])
 }
 
+/// Auto-open is only for documents and media, never executable or script
+/// formats that an untrusted archive could use to run code.
+fn auto_open_blocked_reason(entry: &str) -> Option<&'static str> {
+    let name = entry.rsplit('/').next().unwrap_or(entry);
+    let lower = name.to_ascii_lowercase();
+    let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    const BLOCKED: &[&str] = &[
+        "app", "action", "bash", "bat", "bin", "cmd", "com", "command", "cpl", "desktop", "dll",
+        "dmg", "docm", "dotm", "drv", "dylib", "exe", "fish", "gadget", "hta", "inf", "jar",
+        "jnlp", "js", "jse", "lnk", "mpkg", "msi", "msp", "ocx", "out", "pif", "pkg", "pl", "pptm",
+        "ps1", "psm1", "py", "rb", "reg", "run", "scf", "scr", "sh", "so", "sys", "terminal",
+        "theme", "url", "vbe", "vbs", "workflow", "ws", "wsf", "wsh", "xlsm", "xltm", "zsh",
+    ];
+    if BLOCKED.contains(&ext) {
+        Some("executable or script")
+    } else {
+        None
+    }
+}
+
 #[tauri::command]
 async fn extract_and_open_cmd(
     archive: String,
@@ -1144,14 +1163,43 @@ async fn extract_and_open_cmd(
     if e.is_dir {
         return Err("entry is a directory".into());
     }
+    if e.is_symlink {
+        return Err("symbolic links cannot be opened with the default app".into());
+    }
+    if let Some(reason) = auto_open_blocked_reason(&e.path) {
+        return Err(format!(
+            "For safety, Krat will not auto-open this {reason} ({}). Extract it manually only if you trust it.",
+            e.path
+        ));
+    }
     let rel = krat_core::sanitize_entry_path(&entry).map_err(|e| e.to_string())?;
     let temp_root = std::env::temp_dir().join("krat-open");
-    let counter: u64 = std::time::SystemTime::now()
+    fs::create_dir_all(&temp_root).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
+        .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let temp_dir = temp_root.join(format!("{}-{}-{}", std::process::id(), counter, 0));
-    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    let mut temp_dir = PathBuf::new();
+    for attempt in 0..64u64 {
+        let candidate = temp_root.join(format!("{}-{}-{}", std::process::id(), stamp, attempt));
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&candidate) {
+            Ok(()) => {
+                temp_dir = candidate;
+                break;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    if temp_dir.as_os_str().is_empty() {
+        return Err("could not create a private temporary folder".into());
+    }
     let mut options = krat_core::ExtractOptions::new(temp_dir.clone());
     options.selection = Some(vec![entry.clone()]);
     options.overwrite = true;
@@ -1174,6 +1222,11 @@ async fn extract_and_open_cmd(
     let extracted = temp_dir.join(&rel);
     if !extracted.is_file() {
         return Err("extracted file not found".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&extracted, fs::Permissions::from_mode(0o600));
     }
     let abs = extracted.canonicalize().map_err(|e| e.to_string())?;
     let (program, args) = open_command_for(&abs);
@@ -1312,9 +1365,38 @@ mod tests {
             rename_file(from.to_string_lossy().to_string(), "new-name.txt".into()).unwrap();
         assert!(PathBuf::from(&renamed).exists());
         assert!(!from.exists());
-        let err = rename_file(renamed, "../escape.txt".into()).unwrap_err();
+        let err = rename_file(renamed.clone(), "../escape.txt".into()).unwrap_err();
         assert!(err.contains("plain file name"));
+        for bad in ["CON", "con.txt", "file.txt:stream", "trailing.", "nul"] {
+            let err = rename_file(renamed.clone(), bad.into()).unwrap_err();
+            assert!(!err.is_empty(), "expected {bad} to be rejected");
+        }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auto_open_blocks_executables_and_scripts() {
+        for blocked in [
+            "payload.exe",
+            "run.command",
+            "script.sh",
+            "bundle.app",
+            "macro.docm",
+            "setup.msi",
+            "link.lnk",
+            "Terminal.APP",
+        ] {
+            assert!(
+                auto_open_blocked_reason(blocked).is_some(),
+                "expected {blocked} to be blocked"
+            );
+        }
+        for allowed in ["notes.txt", "photo.png", "report.pdf", "data.csv", "README"] {
+            assert!(
+                auto_open_blocked_reason(allowed).is_none(),
+                "expected {allowed} to be allowed"
+            );
+        }
     }
 
     #[test]

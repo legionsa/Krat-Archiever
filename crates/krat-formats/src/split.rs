@@ -36,15 +36,22 @@ pub fn looks_like_split_part(path: &Path) -> bool {
 }
 
 /// Return the contiguous `.001`, `.002`, ... part list for a split archive entry.
-/// Only the first part (`.001`) is recognized.
+/// Passing any numeric part resolves to the sibling `.001` first part when it exists.
 pub fn split_parts_for(path: &Path) -> Option<Vec<PathBuf>> {
     let ext = numeric_extension(path)?;
-    if ext != "001" {
-        return None;
-    }
+    let first = if ext == "001" {
+        path.to_path_buf()
+    } else {
+        let mut candidate = path.to_path_buf();
+        candidate.set_extension("001");
+        if !candidate.is_file() {
+            return None;
+        }
+        candidate
+    };
     let mut parts = Vec::new();
     for index in 1u32.. {
-        let mut candidate = path.to_path_buf();
+        let mut candidate = first.clone();
         candidate.set_extension(format!("{index:03}"));
         if candidate.is_file() {
             parts.push(candidate);
@@ -240,11 +247,14 @@ fn unique_join_temp_path(extension: Option<&OsStr>) -> Result<PathBuf> {
             os.push(ext);
         }
         let path = PathBuf::from(os);
-        match FsOpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
+        let mut options = FsOpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
             Ok(file) => {
                 drop(file);
                 return Ok(path);

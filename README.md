@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="132" alt="Krat Archiver logo"/>
+  <img src="assets/logo.png" width="132" alt="Krat Archiver logo"/>
 </p>
 
 <h1 align="center">Krat</h1>
@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/formats-.zip%7C.7z%7C.rar%7C.kgb%7C.zpaq-lightgrey"/>
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green"/>
   <img src="https://img.shields.io/badge/platforms-macOS%7CWindows%7CLinux-lightgrey"/>
-  <img src="https://img.shields.io/badge/status-v0.1.0-brightgreen"/>
+  <img src="https://img.shields.io/badge/status-v0.2.0-brightgreen"/>
 </p>
 
 <div align="center">
@@ -40,11 +40,20 @@ A memory-safe Rust successor to **KGB Archiver**, with a Tauri 2 desktop app and
 
 Krat reads and writes everyday archives and extreme-compression tiers in one place. Before a slow job starts, it measures entropy, estimates duplicate content, predicts the output size and shows the peak RAM you need to compress **and** to extract later. Extraction is guarded against path traversal, symlink escapes and decompression bombs.
 
-> **Status:** v0.1.0, early development. The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader and desktop GUI all build and run. See [Current limits](#current-limits) for the honest gaps around KGB2 algorithms, RAR feature coverage and ZPAQ one-pass cancellation.
+> **Status:** v0.2.0. The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder, split volumes, benchmark, fuzz harness and desktop GUI all build and run. See [Current limits](#current-limits) for the remaining honest gaps and [What’s new in v0.2.0](#whats-new-in-v020) for the release highlights.
 
 ![Krat desktop window, preview build with sample data](./docs/screenshot-shell.png)
 
 ---
+
+## What's new in v0.2.0
+
+* **Add/update archives:** `krat a` / GUI Add to archive with ZIP raw-copy fast path, atomic 7z/KGB/ZPAQ rewrites and parallel ZIP creation.
+* **Conflict policies:** overwrite, skip, auto-rename and GUI “Ask me” pre-flight checks; an explicit archive password field in Extract and Test drawers.
+* **Split volumes & benchmark:** `krat split --parts/--size`, transparent opening of any `.001`–`.999` part, and real round-trip-verified `krat bench`.
+* **Desktop workflow:** Preferences (default destination/preset/conflict policy, verify-first, shell integration toggle), Open Recent, persisted folder/sort/window state, extract-and-open, update mode, one-click recommended preset, Windows Explorer registry integration and default-installed shell actions.
+* **Extraction & cryptography:** KGB2 AES-256 decryption for stored/PAQ6 archives, non-solid RAR preview, safe relative RAR symlinks with `--allow-symlinks`, hardened path sanitizer (Windows device names, ADS, trailing dots/spaces, controls), owner-only temp files, strict webview CSP and executable auto-open blocklist.
+* **Brand & distribution:** Krat logo/app icons, README hero, CI/release workflows with fail-closed macOS signing/notarization, `SHA256SUMS`, Linux desktop/Nautilus packaging, Homebrew cask, fuzz targets, and hardened security documentation.
 
 ## What Krat does
 
@@ -52,7 +61,7 @@ Krat reads and writes everyday archives and extreme-compression tiers in one pla
 | :--- | :--- | :--- | :--- |
 | **`.zip`** | Yes | Yes | Deflate output with selectable level, ZIP64, WinZip AES-256 and ZipCrypto on read. Reads Stored, Deflate, Bzip2, Zstd, LZMA, XZ and PPMd entries. |
 | **`.7z`** | Yes | Yes | Solid LZMA2 writing with optional AES-256 and encrypted headers. Reads LZMA, LZMA2, PPMd and BZip2 streams. |
-| **`.rar`** | Yes | No (proprietary) | RAR 1.5 to 5.x, solid streams, AES-256 and volumes through the pure-Rust `rarchive` crate. Unsupported members are named before decoding. |
+| **`.rar`** | Yes | No (proprietary) | RAR 1.5 to 5.x, solid streams, standard RAR methods (store, RAR 1–5 LZ/PPMd/audio, RAR5 LZ/PPMd, DELTA/E8/E8E9/ARM filters), AES-128/AES-256 and volumes through the independent MIT-licensed pure-Rust `rarchive` crate. No RARLAB/UnRAR code or license is used; see [`docs/RAR_COMPATIBILITY.md`](./docs/RAR_COMPATIBILITY.md). Unsupported members are named before decoding. |
 | **`.kgb`** | Yes (Krat v1; legacy KGB 1.x; KGB2 PAQ6/stored, plus KGB2 AES-encrypted stored/PAQ6 with password) | Yes (Krat v1 container) | Clean-room Rust context-mixing codec with `-m0` to `-m9` memory presets and optional XChaCha20-Poly1305 (Argon2id) encryption. A read-only compatibility reader decodes legacy `KGB_arch -N`, KGB2 PAQ6/stored archives and KGB2 AES-256 encrypted stored/PAQ6 payloads (checksum-verified). |
 | **`.zpaq`** | Yes (with `zpaq` feature) | Yes | JIDAC archives through `zpaq_rs` wrapping `libzpaq`, including native `-key` encryption. Enabled by default in the desktop app. |
 
@@ -60,14 +69,14 @@ Krat reads and writes everyday archives and extreme-compression tiers in one pla
 
 * **Compressibility and RAM estimator (`krat analyze` / Analyze view):** samples up to 64 MB, computes order-0 and order-1 conditional entropy, estimates content-defined chunk dedup, and forecasts output size plus peak pack/unpack RAM for all four presets. A 1 GB folder usually answers in well under a second.
 * **Plain-language presets:** Compatible (`zip`), Balanced (`7z` LZMA2), Extreme (`zpaq`), Legacy KGB (`.kgb`, PAQ6 lineage with `-m0`..`-m9`).
-* **Security-first extraction:** rejects absolute paths, `..` traversal, Windows drive prefixes, symlinks by default and decompression-bomb ratio or size violations. Files are staged to a temporary name, CRC-checked, then renamed into place. Wrong passwords fail before any corrupt output is committed.
+* **Security-first extraction:** rejects absolute paths, `..` traversal, Windows drive prefixes, Windows reserved device names (`CON`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, also with extensions), alternative data-stream colons, trailing dots/spaces and control characters, symlinks by default and decompression-bomb ratio or size violations. Files are staged to a temporary name, CRC-checked, then renamed into place. Wrong passwords fail before any corrupt output is committed.
 * **Integrity checks (`krat t` / Test view):** verifies stored CRC-32 values on ZIP, 7z, KGB and RAR, and uses `rarchive` / libzpaq's own test modes for the checksums those formats carry.
 * **Add or update existing archives (`krat a` / GUI Add to archive):** append new files or replace same-path entries while keeping everything else. ZIP uses a raw-copy fast path (no recompression of untouched entries); 7z, KGB and ZPAQ are rebuilt atomically from a staged extraction, so a failed update never corrupts the original. Preset/level/password match the archive format.
 * **Conflict policies:** extraction supports overwrite, skip existing, keep both (auto-rename `name (1).ext`) and an Ask mode in the GUI that checks the destination first and lets you decide before any file is written. Works for ZIP, 7z, RAR, ZPAQ, native KGB and legacy KGB.
 * **Split / multi-volume archives (`krat split`):** split any archive into numbered `.001`, `.002`, ... parts by count or byte size. Opening, listing, testing, previewing or extracting the `.001` part transparently joins contiguous parts into a cleaned-up temp file and reports the format as split.
 * **Built-in benchmark (`krat bench`):** runs create → extract → byte-for-byte verification over a deterministic built-in corpus (or your own paths) for ZIP, 7z, KGB and optional ZPAQ, reporting stable timings, throughput and ratio.
 * **Preferences and durable UI state:** preference drawer for default extraction folder, default compression preset, default conflict policy, verify-before-extract and the operating-system shell integration toggle. Recent archives, last folder, column sort, sort direction and window size persist in `settings.json` in the app config folder; drawers, modals and previews trap focus and restore it on close. Shell integration (macOS Finder Quick Actions or Windows Explorer context-menu registry entries) is installed by default on first launch unless you turn it off in Preferences.
-* **Extract and open:** preview modal has “Open with default app” (also Command > Open selected entry, `Cmd+Shift+O`) which extracts one member to a temp folder and hands it to the OS default application.
+* **Extract and open:** preview modal has “Open with default app” (also Command > Open selected entry, `Cmd+Shift+O`) which extracts one member to a private temp folder (mode `0700`, file mode `0600` on Unix) and hands it to the OS default application. Executable/script formats (`.exe`, `.app`, `.command`, `.bat`, `.sh`, `.ps1`, Office macros, installers, libraries and similar) are refused by auto-open so a hostile archive cannot launch code with one click. The webview uses a strict Content-Security-Policy (`script-src 'self'`; no remote origins).
 * **Desktop GUI:** A Tauri 2 archiver window with the familiar file-manager layout (menu bar, icon toolbar, breadcrumb path bar, sortable detail list, status bar) restyled with the dark chalkboard language of [`DESIGN.md`](./DESIGN.md). It has drag and drop, password prompts, Quick Look style entry previews with default-app opening, per-file compressed ratio column, "Extract as" rename, test-before-extract with failed-entry flags, add/update mode for the open archive, conflict policy picker with an Ask dialog, batch compression (one archive per source), sequential extraction of several archives, Open Recent, Preferences, keyboard-first navigation, One-click recommended preset from the Analyzer, live progress with throughput, ETA and a live process RAM gauge, cancel buttons, filterable entry tables, split `.001` part recognition, unsupported-member reporting and magic-byte diagnostics with a matching `krat` CLI command when an archive fails to open.
 * **macOS Finder integration and Windows Explorer integration:** two Quick Actions appear on right-click for compressing files or folders with Krat as `.zip` or `.zpaq` (installed by default; removable from Preferences), plus document associations so double-clicking a `.rar`, `.kgb`, `.zpaq` or split `.001` part opens Krat and extracts it to a sibling folder with a Cancel button in the progress drawer. On Windows the same two verbs are registered under `HKCU\Software\Classes\*\shell` and `HKCU\Software\Classes\Directory\shell` at startup and by the NSIS installer, with no administrator rights required; Preferences toggles registration on/off.
 * **Safe by default:** `#![forbid(unsafe_code)]` on `krat-core`, `krat-paq6`, `krat-formats`, `krat-cli` and the Tauri backend. The only C++ FFI is the optional `zpaq_rs` crate behind the `zpaq` Cargo feature. No network calls or telemetry. `cargo-fuzz` targets live in `fuzz/`, and the deterministic `fuzz_smoke` test mutates 200 archive inputs on every `cargo test`.
@@ -144,11 +153,12 @@ krat a ./logs.7z ./new-folder -m 1
 krat x archive.zip -o ./output --conflict skip
 krat x archive.zip -o ./output --conflict rename
 
-# Split into numbered parts and open the first part transparently
+# Split into numbered parts and open any part transparently (resolves to .001)
 krat split archive.kgb --parts 4
 krat split archive.zip --size 64MiB
 krat l archive.kgb.001
 krat x archive.kgb.001 -o ./output
+krat t archive.kgb.002
 
 # Built-in or custom round-trip benchmark
 krat bench --formats zip,7z,kgb --json
@@ -263,19 +273,21 @@ krat/
 Krat is honest about what does not work yet:
 
 * **Legacy KGB coverage is decode-only.** `KGB_arch -N` (KGB 1.x) and KGB2 PAQ6 or stored entries are listed, tested and extracted bit for bit, including KGB2 AES-256 encrypted stored/PAQ6 payloads when a password is supplied (checksum verified; wrong/missing password reports a clean error). KGB2 archives compressed with PAQ1 through PAQ5 or PAQ7 and KGB1 encrypted `.kge` files are detected and refused with a clear explanation. Krat itself writes `.kgb` files in its documented v1 container. Full PAQ1-5/7 compatibility remains a future milestone.
-* **No native `.rar` creation and `.rar` archives are read-only for add/update.** Read, list, test and extract only. `rarchive` reports the first unsupported member (for example RAR 7 dictionaries over 4 GB or custom RarVM filters); Krat surfaces that member and reason before decoding and errors if you try to extract it. Add to archive on a RAR or legacy KGB archive fails with a read-only message.
+* **No native `.rar` creation and `.rar` archives are read-only for add/update.** Reading and extraction use the independent MIT-licensed pure-Rust `rarchive` engine (no RARLAB/UnRAR code), covering RAR 1.5–5.x store, RAR1–5 LZ/PPMd methods, standard filters, AES-128/AES-256 and volumes. RAR 1.3/1.4, custom RarVM programs, PKWARE strong encryption and RAR 7 dictionaries over 4 GB are not supported; `rarchive` names the first unsupported member and reason before decoding, and Krat surfaces that error. Add to archive on a RAR or legacy KGB archive fails with a read-only message.
 * **ZPAQ creation and extraction run through libzpaq's JIDAC engine in one pass.** Progress and Cancel are honored before and after the call; fine-grained cancel mid-run is not available for ZPAQ. Our creation path stores names relative to the shared source root and refuses a destination inside a source folder because libzpaq scans folders itself. Add/update on ZPAQ rewrites via extraction + recompression.
 * **ZPAQ compression speed is slow** by design (context mixing). The estimator labels it accordingly.
 * **The current KGB codec is slower and weaker than tuned PAQ8/ZPAQ** implementations. It is a clean-room, dependency-light, memory-bounded implementation, not a byte-identical clone of PAQ6. Recent hot-loop tuning speeds it up without changing the bitstream; it is still best treated as a compatibility and archival tier rather than the fastest everyday choice.
-* **Quick Look preview** covers ZIP entries and non-solid 7z archives. KGB, RAR, ZPAQ and solid 7z archives show metadata plus an explanation instead of content because their streams are solid.
-* **Split archives are joined through a temporary file.** Opening `name.001` streams contiguous `.001`, `.002`, ... parts into a unique file in the system temp folder, uses it for list/test/extract/preview, and deletes it when the reader drops. It needs temporary disk space equal to the joined archive; splitting writes new parts and refuses to overwrite existing part names. Only the `.001` first part is recognized; opening `.002` directly tells you to open `.001`. Missing or non-contiguous tail parts fail archive validation. Keep the archive extension in the part names for encrypted ZPAQ archives (default `archive.zpaq.001`), because libzpaq needs the `.zpaq` extension on the joined temporary file.
+* **Quick Look preview** covers ZIP entries and non-solid 7z/RAR archives. KGB, ZPAQ and solid 7z/RAR archives show metadata plus an explanation instead of content because selecting a member means decoding the whole solid stream.
+* **Split archives are joined through a temporary file.** Opening `name.001` streams contiguous `.001`, `.002`, ... parts into a unique file in the system temp folder, uses it for list/test/extract/preview, and deletes it when the reader drops. It needs temporary disk space equal to the joined archive; splitting writes new parts and refuses to overwrite existing part names. Any numeric part can be opened; Krat resolves it to the sibling `.001` first part (if `.001` is missing you get a clear message). Missing or non-contiguous tail parts fail archive validation. Keep the archive extension in the part names for encrypted ZPAQ archives (default `archive.zpaq.001`), because libzpaq needs the `.zpaq` extension on the joined temporary file.
 * **ZIP add/update fast path preserves existing raw-compressed entries; encrypted or symlink-containing ZIPs fall back to an extract+rewrite update.** `7z`/KGB/ZPAQ updates also extract+rewrite atomically (temp archive + rename). This costs time proportional to archive size. Existing entries are kept only when the update succeeds.
-* **`--allow-symlinks` is limited.** Safe relative symlinks can be recreated by KGB/ZIP adapters; RAR link members are always refused because materializing them safely is not supported by the current decoder.
+* **`--allow-symlinks` is opt-in.** Safe relative symlinks can be recreated by KGB, ZIP and RAR adapters. Absolute targets and `..` escapes are rejected before any link is created; symlink handling on Windows still depends on the OS policy (Developer Mode or elevation) and RAR/7z links that rarchive cannot materialize are refused with a clear reason.
 * **Decompression-bomb ratio checks** rely on declared entry sizes where formats provide them; solid streams and legacy KGB without per-entry checksums rely on total output caps and expansion checks.
-* **Signing and notarization are not performed by default.** Local DMGs built on this machine are ad-hoc signed; distribution scripts (`scripts/notarize.sh`, `scripts/build-universal.sh`) and the GitHub release workflow are ready for Developer ID credentials/secrets, but no Apple identity is configured in this repository. Tauri auto-updater signing is documented in [`docs/DISTRIBUTION.md`](./docs/DISTRIBUTION.md) but the updater plugin is not wired into the app yet.
+* **Local DMGs are not notarized.** No Apple Developer ID identity is configured on this machine, so `dist/Krat_0.2.0_universal.dmg` is ad-hoc signed and Gatekeeper will reject it on another Mac. The release workflow now imports the signing certificate into a temporary keychain, runs `scripts/notarize.sh` to sign/notarize/staple the app and a fresh DMG, fails closed if credentials are missing, and publishes checksums. Tauri auto-updater signing is documented in [`docs/DISTRIBUTION.md`](./docs/DISTRIBUTION.md) but the updater plugin is not wired into the app yet.
 
 
 ---
+
+See [`docs/LEGACY_FORMATS_ROADMAP.md`](./docs/LEGACY_FORMATS_ROADMAP.md) for a compatibility assessment of abandoned archivers (LHA/LZH, ARJ, ZOO, ARC, PAK, CAB, FreeArc, UHARC, StuffIt, ACE and others) and which are worth integrating into Krat.
 
 ## Distribution, CI and fuzzing
 
@@ -305,7 +317,7 @@ The Rust backend, CLI, file browser, dialogs and archive engine are cross-platfo
 Unless noted otherwise, Krat is dual-licensed under **MIT OR Apache-2.0** (see [`LICENSE-MIT`](./LICENSE-MIT) and [`LICENSE-APACHE`](./LICENSE-APACHE)).
 
 1. **Clean-room KGB codec.** The original KGB Archiver (Tomasz Pawlak, GPL-2.0-only) and the FS-make-simple/kgb fork (GPL-2.0-or-later) were not copied. `krat-paq6` is a clean-room Rust implementation from published context-mixing descriptions. The legacy compatibility decoder in `krat-paq6::legacy_paq6` is an independent Rust implementation of the published PAQ6 algorithm (Matt Mahoney, GPL) for reading old `.kgb` archives; its test fixtures were generated with the original algorithm as an interop oracle. Do not paste GPL C++ code into this repository if you want to keep dual MIT/Apache-2.0 licensing.
-2. **RAR.** `rarchive` v0.1.2 is pure Rust and MIT licensed. Krat does not use `unrar` / `unrar_sys` (RARLAB's non-OSI UnRAR license) and ships no RAR encoder.
+2. **RAR.** `rarchive` v0.1.2 is pure Rust and MIT licensed. Krat does not use `unrar` / `unrar_sys` (RARLAB's non-OSI UnRAR license), does not bundle `unrar-free` or `7-Zip` RAR code, and ships no RAR encoder. See [`docs/RAR_COMPATIBILITY.md`](./docs/RAR_COMPATIBILITY.md) for the method matrix and why this decoder was chosen.
 3. **Dependencies.**
    * `zip` v9.10.1: MIT. Pinned above v9.0.0 for the `RUSTSEC-2026-0548` fix.
    * `sevenz-rust2` v0.30.0: Apache-2.0.

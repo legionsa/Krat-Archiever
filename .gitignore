@@ -56,3 +56,11 @@ desktop.ini
 *.swp
 *~
 /.kilo/
+
+# Legacy draft documents kept locally but superseded by README.md + PRD.md
+/product_requirements_document_kgb_rs.md
+/project_readme_and_licensing_guide.md
+/DESIGN (11).md
+
+# Local scratch output
+/out/

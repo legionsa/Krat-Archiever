@@ -19,27 +19,42 @@ an `/Applications` symlink staged inside.
 
 It reads the version from the workspace `Cargo.toml`, ensures the
 `aarch64-apple-darwin` and `x86_64-apple-darwin` rust targets are installed,
-runs `npm install`/`npm run build` in `apps/krat-gui`, locates
-`target/universal-apple-darwin/release/bundle/macos/Krat.app`, and prints the
-DMG sha256.
+runs `npm ci` (when `node_modules` is absent) and `npm run build` in
+`apps/krat-gui`, locates `target/universal-apple-darwin/release/bundle/macos/Krat.app`,
+and prints the DMG sha256. `--no-dmg` prints the built `.app` path directly,
+which is the input for the signed/notarized release path.
 
 ### Signing & notarization (CI only)
 
-`scripts/notarize.sh <app> [dmg]` signs the bundle with hardened runtime +
-`packaging/macos/entitlements.plist`, signs nested binaries, makes a ditto zip,
-submits to `xcrun notarytool submit --wait`, staples the app and optional DMG,
-and verifies with `spctl --assess --type execute`.
+`scripts/notarize.sh <app> [dmg_out]` signs nested binaries and the bundle with
+hardened runtime + `packaging/macos/entitlements.plist` (no `--deep` signing),
+verifies the signature, zips the app with `ditto`, submits to
+`xcrun notarytool submit --wait` using a temporary keychain profile, staples and
+validates the app. When `dmg_out` is supplied it then builds a **fresh DMG from
+the signed/stapled app**, notarizes and staples that DMG, assesses it with
+`spctl --type open`, and prints its sha256. Any failure exits non-zero. Temp
+files are removed with a `trap`.
 
-Required env vars:
+Signing identity:
 - `CODESIGN_IDENTITY` (or `APPLE_SIGNING_IDENTITY`)
-- `APPLE_ID`
-- `APPLE_TEAM_ID`
-- `APPLE_APP_PASSWORD` (app-specific password)
 
-If any are missing, the script exits with a clear error. In
-`.github/workflows/release.yml`, signing/notarization only run when the four
-secrets are present (`APPLE_CERTIFICATE`/`APPLE_ID`/`APPLE_PASSWORD`/`APPLE_TEAM_ID`);
-otherwise the step is skipped cleanly. No identities exist on this host.
+Notary credentials (choose one):
+- **App Store Connect API key (recommended; no password in argv):**
+  `APPLE_API_KEY` (path to `AuthKey_XXXX.p8`), `APPLE_API_KEY_ID`,
+  `APPLE_API_ISSUER`
+- **Apple ID:** `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` (app-specific
+  password; passed once to `notarytool store-credentials`)
+
+`.github/workflows/release.yml` now **fails closed** on tag builds: it verifies
+the tag matches `Cargo.toml`, imports `APPLE_CERTIFICATE` +
+`APPLE_CERTIFICATE_PASSWORD` into a temporary keychain, derives the Developer
+ID Application identity, writes `APPLE_API_KEY` to a mode-0600 temp file when
+provided, runs `notarize.sh` to produce the notarized DMG, deletes the
+temporary keychain in an `always()` step, and uploads only the notarized DMG.
+Required repository secrets: `APPLE_CERTIFICATE`,
+`APPLE_CERTIFICATE_PASSWORD`, plus either the API-key triple or Apple ID
+triple. No Developer ID identity exists on this host, so the locally built
+`dist/Krat_0.2.0_universal.dmg` remains ad-hoc signed and is not notarized.
 
 ## Windows — NSIS
 
@@ -63,11 +78,11 @@ Run as a normal user (installs to `~/.local/share`, no root required).
 
 ## Homebrew cask
 
-`packaging/homebrew/krat.rb` references the universal DMG. For v0.1.0 it pins
-the checksum of `dist/Krat_0.1.0_universal.dmg`:
+`packaging/homebrew/krat.rb` references the universal DMG. For v0.2.0 it pins
+the checksum of `dist/Krat_0.2.0_universal.dmg`:
 
 ```
-sha256 "6c7a6083057d87425da43e49811c7ac3591e3c66ed1d9f532f90c5bd6e991a8f"
+sha256 "71f31a8f01bfafb705342264d12f52629a9c2fda1d982377a7fc917b013af285"
 ```
 
 The maintainer must update this sha256 after each new universal build. The cask

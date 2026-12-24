@@ -43,6 +43,38 @@ fn sanitize_rejects_traversal_and_absolute() {
 }
 
 #[test]
+fn sanitize_rejects_windows_devices_ads_trailing_dots_and_controls() {
+    for bad in [
+        "CON",
+        "con.txt",
+        "nul.log",
+        "PRN",
+        "AUX",
+        "COM1",
+        "com9.txt",
+        "LPT1",
+        "lpt9.dat",
+        "trailing.",
+        "trailing ",
+        "dir/bad. /file.txt",
+        "file:stream",
+        "dir/name:ads",
+        "ctrl\u{1}name.txt",
+        "line\nbreak.txt",
+        "del\u{7f}.txt",
+    ] {
+        assert!(
+            sanitize_entry_path(bad).is_err(),
+            "expected unsafe name '{bad}' to be rejected"
+        );
+    }
+    assert_eq!(
+        sanitize_entry_path("console/COM10.txt/COM1x.txt").unwrap(),
+        PathBuf::from("console/COM10.txt/COM1x.txt")
+    );
+}
+
+#[test]
 fn bomb_guard_checks_ratio_and_total() {
     let limits = SecurityLimits {
         max_compression_ratio: 100,

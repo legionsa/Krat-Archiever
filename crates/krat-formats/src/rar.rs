@@ -7,15 +7,21 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use krat_core::{
-    sanitize_entry_path, system_time_to_unix, ArchiveInfo, BombGuard, CancelToken, CreateOptions,
-    CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format, KratError, OpenOptions,
-    ProgressReporter, ProgressSink, Result, SecurityLimits, StagedFile, TestReport,
+    sanitize_entry_path, system_time_to_unix, validate_symlink_target, ArchiveInfo, BombGuard,
+    CancelToken, CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format,
+    KratError, OpenOptions, ProgressReporter, ProgressSink, Result, SecurityLimits, StagedFile,
+    TestReport,
 };
 use rarchive::{Archive, Entry as RarEntry, Sink};
 
 use crate::util::{
-    ensure_directory, is_wanted, resolve_conflict_target, ConflictOutcome, ConflictPolicy,
+    ensure_directory, is_wanted, place_symlink, resolve_conflict_target, ConflictOutcome,
+    ConflictPolicy,
 };
+
+pub(crate) fn map_rar_error(err: rarchive::Error) -> KratError {
+    map_rar_err(err)
+}
 
 fn map_rar_err(err: rarchive::Error) -> KratError {
     match err {
@@ -350,9 +356,16 @@ struct CurrentRarFile {
     written: u64,
 }
 
+struct CurrentRarLink {
+    data: Vec<u8>,
+    hasher: crc32fast::Hasher,
+    name: String,
+}
+
 struct RarSink {
     shared: Arc<RarShared>,
     current: Option<CurrentRarFile>,
+    link: Option<CurrentRarLink>,
 }
 
 impl RarSink {
@@ -360,9 +373,12 @@ impl RarSink {
         Self {
             shared,
             current: None,
+            link: None,
         }
     }
 }
+
+const MAX_RAR_LINK_TARGET: u64 = 4096;
 
 impl Sink for RarSink {
     fn begin(&mut self, entry: &RarEntry) -> io::Result<bool> {
@@ -386,21 +402,31 @@ impl Sink for RarSink {
             return Ok(false);
         }
         if entry.is_link {
-            if wanted {
-                let err = if self.shared.allow_symlinks {
-                    KratError::UnsupportedFeature(format!(
-                        "RAR link member '{}' cannot be materialized safely; extract it with the official RAR tool",
-                        entry.name
-                    ))
-                } else {
-                    KratError::UnsafePath(format!(
-                        "RAR link member '{}' is rejected by default",
-                        entry.name
-                    ))
-                };
+            if !wanted {
+                self.shared.entries_skipped.fetch_add(1, Ordering::Relaxed);
+                return Ok(false);
+            }
+            if !self.shared.allow_symlinks {
+                return Err(self.shared.fail(KratError::UnsafePath(format!(
+                    "RAR link member '{}' is rejected by default",
+                    entry.name
+                ))));
+            }
+            if entry.size > MAX_RAR_LINK_TARGET {
+                return Err(self.shared.fail(KratError::UnsafePath(format!(
+                    "RAR link member '{}' has an oversized target ({} bytes)",
+                    entry.name, entry.size
+                ))));
+            }
+            if let Err(err) = sanitize_entry_path(&entry.name) {
                 return Err(self.shared.fail(err));
             }
-            return Ok(false);
+            self.link = Some(CurrentRarLink {
+                data: Vec::with_capacity(entry.size as usize),
+                hasher: crc32fast::Hasher::new(),
+                name: entry.name.clone(),
+            });
+            return Ok(true);
         }
         if !wanted {
             self.shared.entries_skipped.fetch_add(1, Ordering::Relaxed);
@@ -446,6 +472,29 @@ impl Sink for RarSink {
         if self.shared.cancel.is_cancelled() {
             return Err(self.shared.fail(KratError::Cancelled));
         }
+        if let Some(link) = self.link.as_mut() {
+            if link.data.len() as u64 + bytes.len() as u64 > MAX_RAR_LINK_TARGET {
+                return Err(self.shared.fail(KratError::UnsafePath(format!(
+                    "RAR link member '{}' target is too long",
+                    link.name
+                ))));
+            }
+            if let Err(err) = self
+                .shared
+                .guard
+                .lock()
+                .unwrap()
+                .record_written(bytes.len() as u64)
+            {
+                return Err(self.shared.fail(err));
+            }
+            link.data.extend_from_slice(bytes);
+            link.hasher.update(bytes);
+            self.shared
+                .reporter
+                .add_bytes(bytes.len() as u64, Some(&link.name));
+            return Ok(());
+        }
         let Some(current) = self.current.as_mut() else {
             return Ok(());
         };
@@ -470,6 +519,56 @@ impl Sink for RarSink {
     }
 
     fn end(&mut self, entry: &RarEntry) -> io::Result<()> {
+        if let Some(link) = self.link.take() {
+            if link.data.len() as u64 != entry.size {
+                return Err(self.shared.fail(KratError::InvalidArchive(format!(
+                    "size mismatch for link '{}' (expected {}, got {})",
+                    entry.name,
+                    entry.size,
+                    link.data.len()
+                ))));
+            }
+            if let Some(expected) = entry.crc32 {
+                let actual = link.hasher.finalize();
+                if actual != expected {
+                    return Err(self.shared.fail(KratError::InvalidArchive(format!(
+                        "CRC-32 mismatch for link '{}' (expected {expected:08x}, got {actual:08x})",
+                        entry.name
+                    ))));
+                }
+            }
+            let target = match String::from_utf8(link.data) {
+                Ok(target) => target,
+                Err(_) => {
+                    return Err(self.shared.fail(KratError::UnsafePath(format!(
+                        "RAR link member '{}' target is not valid UTF-8",
+                        entry.name
+                    ))))
+                }
+            };
+            if let Err(err) = validate_symlink_target(&entry.name, &target) {
+                return Err(self.shared.fail(err));
+            }
+            match place_symlink(
+                &self.shared.dest,
+                &entry.name,
+                &target,
+                self.shared.conflict,
+            ) {
+                Ok(true) => {
+                    self.shared.files_extracted.fetch_add(1, Ordering::Relaxed);
+                    self.shared
+                        .bytes_written
+                        .fetch_add(target.len() as u64, Ordering::Relaxed);
+                    self.shared.reporter.add_file();
+                }
+                Ok(false) => {
+                    self.shared.entries_skipped.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(err) => return Err(self.shared.fail(err)),
+            }
+            return Ok(());
+        }
         let Some(current) = self.current.take() else {
             return Ok(());
         };

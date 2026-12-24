@@ -366,7 +366,7 @@ function updateStatusbar() {
   const left = $("#status-left");
   const right = $("#status-right");
   if (!left || !right) return;
-  const version = state.caps.version || "0.1.0";
+  const version = state.caps.version || "0.2.0";
   if (archive.archiveActive()) {
     const a = state.archive;
     if (a.status === "loading") {
@@ -513,7 +513,7 @@ function openAbout() {
   modal.hidden = false;
   state.aboutOpen = true;
   const version = $("#about-version");
-  if (version) version.textContent = state.caps.version || "0.1.0";
+  if (version) version.textContent = state.caps.version || "0.2.0";
   const installBtn = $("#about-install-finder");
   if (installBtn) {
     installBtn.hidden = state.caps.platform === "windows" || state.caps.platform === "linux";
@@ -975,7 +975,7 @@ async function init() {
   } catch (err) {
     console.warn("Krat: could not read capabilities", err);
   }
-  const version = state.caps.version || "0.1.0";
+  const version = state.caps.version || "0.2.0";
   const versionEl = $("#nav-version");
   if (versionEl) versionEl.textContent = `v${version} · Rust${state.caps.zpaq ? " + libzpaq" : ""}`;
   const aboutVersion = $("#about-version");

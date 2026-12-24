@@ -87,7 +87,7 @@ export const CRYPTO_HINTS = {
 };
 
 export const state = {
-  caps: { version: "0.1.0", zpaq: false, platform: "", arch: "" },
+  caps: { version: "0.2.0", zpaq: false, platform: "", arch: "" },
   prefs: { ...DEFAULT_PREFERENCES },
   recentArchives: [],
   lastFolder: null,

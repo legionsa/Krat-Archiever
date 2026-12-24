@@ -37,10 +37,10 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   fi
 done
 
-# Ensure GUI npm dependencies
+# Ensure GUI npm dependencies (use the lockfile)
 if [[ ! -d apps/krat-gui/node_modules ]]; then
-  echo "[build-universal] running npm install in apps/krat-gui"
-  npm install --prefix apps/krat-gui
+  echo "[build-universal] running npm ci in apps/krat-gui"
+  npm ci --prefix apps/krat-gui
 fi
 
 # Build the Tauri app bundle for universal macOS
@@ -57,6 +57,12 @@ if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
 fi
 echo "[build-universal] app bundle: $APP_PATH"
 
+if [[ "$NO_DMG" -eq 1 ]]; then
+  echo "[build-universal] app bundle ready at $APP_PATH (no DMG requested)"
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "APP_PATH=$APP_PATH" >> "$GITHUB_OUTPUT"; fi
+  exit 0
+fi
+
 mkdir -p dist
 
 # Stage the bundle into a temp dir with an /Applications symlink
@@ -64,12 +70,6 @@ STAGING="$(mktemp -d)"
 APP_STAGE="${STAGING}/${APP_BUNDLE}"
 cp -a "$APP_PATH" "$APP_STAGE"
 ln -s /Applications "${STAGING}/Applications"
-
-if [[ "$NO_DMG" -eq 1 ]]; then
-  echo "[build-universal] staged bundle at $APP_STAGE (no DMG requested)"
-  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "APP_STAGE=$APP_STAGE" >> "$GITHUB_OUTPUT"; fi
-  exit 0
-fi
 
 # Prefer diskutil; fall back to hdiutil
 if command -v diskutil >/dev/null 2>&1; then

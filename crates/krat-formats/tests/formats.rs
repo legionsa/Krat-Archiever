@@ -6,8 +6,8 @@ use krat_core::{
     Preset, ProgressSink,
 };
 use krat_formats::{
-    create_archive, extract_archive, list_archive, open_archive, open_with_password, split_archive,
-    test_archive, update_archive, SplitOptions, UpdateOptions,
+    create_archive, extract_archive, list_archive, open_archive, open_with_password, preview_entry,
+    split_archive, test_archive, update_archive, SplitOptions, UpdateOptions,
 };
 
 use zip::write::SimpleFileOptions;
@@ -393,6 +393,90 @@ fn rar4_stored_archive(files: &[(&str, &[u8])]) -> Vec<u8> {
     out
 }
 
+fn rar4_typed_archive(entries: &[(&str, &[u8], u8, u32)]) -> Vec<u8> {
+    let mut out = b"Rar!\x1a\x07\x00".to_vec();
+    out.extend_from_slice(&rar4_block(0x73, 0, &[0u8; 6]));
+    for (name, data, host_os, attr) in entries {
+        let name_bytes = name.as_bytes();
+        let mut body = Vec::new();
+        body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        body.push(*host_os);
+        body.extend_from_slice(&crc32fast::hash(data).to_le_bytes());
+        body.extend_from_slice(&0u32.to_le_bytes());
+        body.push(20);
+        body.push(0x30);
+        body.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        body.extend_from_slice(&attr.to_le_bytes());
+        body.extend_from_slice(name_bytes);
+        out.extend_from_slice(&rar4_block(0x74, 0x8000, &body));
+        out.extend_from_slice(data);
+    }
+    out.extend_from_slice(&rar4_block(0x7b, 0, &[]));
+    out
+}
+
+#[cfg(unix)]
+#[test]
+fn rar_link_members_require_allow_symlinks_and_stay_relative() {
+    let tmp = temp_dir("rar-link");
+    let archive = tmp.join("links.rar");
+    let bytes = rar4_typed_archive(&[
+        ("inside.txt", b"regular file\n", 3, 0o100644),
+        ("safe-link", b"inside.txt", 3, 0o120777),
+    ]);
+    fs::write(&archive, &bytes).unwrap();
+
+    let info = list_archive(&archive, None).unwrap();
+    let link = info.entries.iter().find(|e| e.path == "safe-link").unwrap();
+    assert!(link.is_symlink);
+
+    let err = extract_archive(
+        &archive,
+        None,
+        &ExtractOptions::new(tmp.join("denied")),
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, KratError::UnsafePath(_)), "got {err:?}");
+    assert!(!tmp.join("denied/safe-link").exists());
+
+    let mut options = ExtractOptions::new(tmp.join("allowed"));
+    options.limits.allow_symlinks = true;
+    let report = extract_archive(
+        &archive,
+        None,
+        &options,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(report.files_extracted, 2);
+    let link_path = tmp.join("allowed/safe-link");
+    let meta = fs::symlink_metadata(&link_path).unwrap();
+    assert!(meta.file_type().is_symlink());
+    assert_eq!(fs::read_link(&link_path).unwrap(), Path::new("inside.txt"));
+    assert_eq!(fs::read(link_path).unwrap(), b"regular file\n");
+
+    let escape = rar4_typed_archive(&[("escape", b"../../outside.txt", 3, 0o120777)]);
+    let escape_archive = tmp.join("escape.rar");
+    fs::write(&escape_archive, escape).unwrap();
+    let mut escape_options = ExtractOptions::new(tmp.join("escape-out"));
+    escape_options.limits.allow_symlinks = true;
+    let err = extract_archive(
+        &escape_archive,
+        None,
+        &escape_options,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, KratError::UnsafePath(_)), "got {err:?}");
+    assert!(fs::symlink_metadata(tmp.join("escape-out/escape")).is_err());
+    let _ = fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn rar4_stored_fixture_list_test_extract() {
     let tmp = temp_dir("rar4");
@@ -433,6 +517,13 @@ fn rar4_stored_fixture_list_test_extract() {
         fs::read(out.join("dir/inner.txt")).unwrap(),
         b"nested rar content ".repeat(50)
     );
+
+    let preview = preview_entry(&archive, None, "hello.txt", 4096).unwrap();
+    assert_eq!(preview.kind, "text");
+    assert_eq!(preview.text, "hello from rar4\n");
+    assert_eq!(preview.total_size, 16);
+    let err = preview_entry(&archive, None, "missing.txt", 4096).unwrap_err();
+    assert!(matches!(err, KratError::InvalidArchive(_)), "got {err:?}");
 
     let mut partial = ExtractOptions::new(tmp.join("partial"));
     partial.selection = Some(vec!["dir/inner.txt".into()]);

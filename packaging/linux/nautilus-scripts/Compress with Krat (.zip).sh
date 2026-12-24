@@ -13,5 +13,5 @@ fi
 for path in "$@"; do
   [[ -e "$path" ]] || continue
   out="${path}.zip"
-  "$KRAT_BIN" c "$path" --preset compatible -o "$out"
+  "$KRAT_BIN" c --preset compatible -o "$out" -- "$path"
 done

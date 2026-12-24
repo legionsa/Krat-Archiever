@@ -706,7 +706,7 @@ function mockDiagnose(args) {
 export async function mockInvoke(cmd, args = {}) {
   if (cmd === "get_capabilities") {
     const platform = new URLSearchParams(window.location.search).get("platform") || "web-preview";
-    return { version: "0.1.0", zpaq: true, platform, arch: "demo" };
+    return { version: "0.2.0", zpaq: true, platform, arch: "demo" };
   }
   if (cmd === "read_directory") return mockReadDirectory(args.path);
   if (cmd === "pick_files") {

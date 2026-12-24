@@ -17,6 +17,7 @@ jobs:
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -34,16 +35,17 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test workspace
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
       - name: Build CLI release (zpaq feature)
-        run: cargo build --release -p krat-cli --features zpaq
+        run: cargo build --release --locked -p krat-cli --features zpaq
 
   gui-frontend:
     name: GUI frontend syntax check
     runs-on: macos-latest
     needs: [ rust ]
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -56,7 +58,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: apps/krat-gui/package-lock.json
       - name: Install dependencies
-        run: npm install
+        run: npm ci
         working-directory: apps/krat-gui
       - name: Syntax check bundled JS
         run: node --check dist/js/*.js
@@ -67,6 +69,7 @@ jobs:
   linux-gui-deps:
     name: Linux GUI crate check (ubuntu)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -79,11 +82,11 @@ jobs:
       - name: Install Linux GUI build deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev pathelf curl
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf curl
       - uses: Swatinem/rust-cache@v2
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Clippy GUI crate
-        run: cargo clippy -p krat-gui --all-targets -- -D warnings
+        run: cargo clippy -p krat-gui --all-targets --locked -- -D warnings
       - name: Test GUI crate
-        run: cargo test -p krat-gui
+        run: cargo test -p krat-gui --locked

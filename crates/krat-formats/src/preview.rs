@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 
 use crate::split;
@@ -18,7 +18,8 @@ pub struct PreviewData {
 
 fn unsupported() -> KratError {
     KratError::UnsupportedFeature(
-        "Quick Look preview is available for ZIP entries and non-solid 7z archives only.".into(),
+        "Quick Look preview is available for ZIP entries and non-solid 7z/RAR archives only."
+            .into(),
     )
 }
 
@@ -49,16 +50,121 @@ fn preview_entry_raw(
     match detection.format {
         Format::Zip => preview_zip(path, password, entry_name, max_bytes),
         Format::SevenZip => preview_7z(path, password, entry_name, max_bytes),
+        Format::Rar => preview_rar(path, password, entry_name, max_bytes),
         Format::Kgb if detection.kgb_flavor == Some(KgbFlavor::Krat) => {
             Err(KratError::UnsupportedFeature(
-                "Quick Look preview is available for ZIP entries and non-solid 7z archives only. KGB is a solid stream.".into(),
+                "Quick Look preview is available for ZIP entries and non-solid 7z/RAR archives only. KGB is a solid stream.".into(),
             ))
         }
         Format::Kgb => Err(KratError::UnsupportedFeature(
-            "Legacy KGB is a solid PAQ6 stream. Quick Look preview is available for ZIP entries and non-solid 7z archives only.".into(),
+            "Legacy KGB is a solid PAQ6 stream. Quick Look preview is available for ZIP entries and non-solid 7z/RAR archives only.".into(),
         )),
         _ => Err(unsupported()),
     }
+}
+
+const RAR_PREVIEW_STOP: &str = "krat rar preview cap reached";
+
+struct RarPreviewSink<'a> {
+    entry_name: &'a str,
+    max_bytes: usize,
+    out: Vec<u8>,
+    found: bool,
+    size: u64,
+    stopped: bool,
+    is_link: bool,
+    is_dir: bool,
+}
+
+impl<'a> rarchive::Sink for RarPreviewSink<'a> {
+    fn begin(&mut self, entry: &rarchive::Entry) -> io::Result<bool> {
+        if entry.name == self.entry_name {
+            self.found = true;
+            self.size = entry.size;
+            self.is_link = entry.is_link;
+            self.is_dir = entry.is_dir;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn data(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if !self.found {
+            return Ok(());
+        }
+        let remaining = self.max_bytes.saturating_sub(self.out.len());
+        if remaining > 0 {
+            let take = remaining.min(bytes.len());
+            self.out.extend_from_slice(&bytes[..take]);
+        }
+        if self.size > self.max_bytes as u64 && self.out.len() >= self.max_bytes {
+            self.stopped = true;
+            return Err(io::Error::other(RAR_PREVIEW_STOP));
+        }
+        Ok(())
+    }
+
+    fn end(&mut self, _: &rarchive::Entry) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn preview_rar(
+    path: &Path,
+    password: Option<&str>,
+    entry_name: &str,
+    max_bytes: usize,
+) -> Result<PreviewData> {
+    let password = password.filter(|p| !p.is_empty());
+    let archive =
+        rarchive::Archive::open_with_password(path, password).map_err(crate::rar::map_rar_error)?;
+    if archive.is_solid() {
+        return Err(KratError::UnsupportedFeature(
+            "Quick Look preview is available for non-solid RAR archives only. This archive is a solid block.".into(),
+        ));
+    }
+    if let Some((entry, why)) = archive.unsupported() {
+        if entry.name == entry_name {
+            return Err(KratError::UnsupportedFeature(format!(
+                "RAR member '{}' cannot be previewed: {why}",
+                entry.name
+            )));
+        }
+    }
+    archive
+        .verify_password()
+        .map_err(crate::rar::map_rar_error)?;
+    let mut sink = RarPreviewSink {
+        entry_name,
+        max_bytes,
+        out: Vec::with_capacity(max_bytes.min(64 * 1024)),
+        found: false,
+        size: 0,
+        stopped: false,
+        is_link: false,
+        is_dir: false,
+    };
+    let result = archive.extract(&mut sink);
+    if !(sink.stopped && result.is_err()) {
+        result.map_err(crate::rar::map_rar_error)?;
+    }
+    if !sink.found {
+        return Err(KratError::InvalidArchive(format!(
+            "entry '{entry_name}' was not found in the archive"
+        )));
+    }
+    if sink.is_dir {
+        return Err(KratError::InvalidArchive(
+            "folders cannot be previewed".into(),
+        ));
+    }
+    if sink.is_link {
+        return Err(KratError::InvalidArchive(
+            "symbolic links cannot be previewed".into(),
+        ));
+    }
+    let truncated = sink.size > sink.out.len() as u64;
+    Ok(build_preview(&sink.out, sink.size, truncated))
 }
 
 fn preview_zip(

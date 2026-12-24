@@ -11,6 +11,19 @@ fn has_drive_prefix(part: &str) -> bool {
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
+fn is_windows_reserved_name(part: &str) -> bool {
+    let trimmed = part.trim_end_matches([' ', '.']);
+    let stem = trimmed.split('.').next().unwrap_or("");
+    let upper = stem.to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let bytes = upper.as_bytes();
+    bytes.len() == 4
+        && (upper.starts_with("COM") || upper.starts_with("LPT"))
+        && matches!(bytes[3], b'1'..=b'9')
+}
+
 pub fn sanitize_entry_path(name: &str) -> Result<PathBuf> {
     if name.is_empty() {
         return Err(KratError::UnsafePath("empty entry name".into()));
@@ -41,9 +54,24 @@ pub fn sanitize_entry_path(name: &str) -> Result<PathBuf> {
                         "absolute drive path is not allowed: {name}"
                     )));
                 }
-                if other.contains(':') && cfg!(windows) {
+                if other.chars().any(|c| c == '\u{7f}' || (c as u32) < 0x20) {
                     return Err(KratError::UnsafePath(format!(
-                        "colon is not allowed in Windows entry names: {name}"
+                        "entry name contains control characters: {name}"
+                    )));
+                }
+                if other.contains(':') {
+                    return Err(KratError::UnsafePath(format!(
+                        "colon is not allowed in entry names (Windows drive/alternate data stream): {name}"
+                    )));
+                }
+                if other.ends_with('.') || other.ends_with(' ') {
+                    return Err(KratError::UnsafePath(format!(
+                        "entry component ends with a dot or space (unsafe on Windows): {name}"
+                    )));
+                }
+                if is_windows_reserved_name(other) {
+                    return Err(KratError::UnsafePath(format!(
+                        "entry uses a reserved Windows device name: {name}"
                     )));
                 }
                 clean.push(other);
