@@ -1,0 +1,21 @@
+* text=auto eol=lf
+*.paq binary
+*.bin binary
+*.kgb binary
+*.zip binary
+*.7z binary
+*.rar binary
+*.zpaq binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.dmg binary
+*.exe binary
+*.AppImage binary
+*.deb binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.ttf binary
+*.otf binary

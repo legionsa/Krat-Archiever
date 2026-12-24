@@ -26,6 +26,7 @@ jobs:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
       ZPAQ_RS_CXX: ${{ matrix.os == 'windows-latest' && 'cl' || (matrix.os == 'ubuntu-latest' && 'g++' || '') }}
+      CXXFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-fno-lto' || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux GUI build deps
