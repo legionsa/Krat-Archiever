@@ -1,6 +1,6 @@
 cask "krat" do
   version "0.2.0"
-  sha256 "71f31a8f01bfafb705342264d12f52629a9c2fda1d982377a7fc917b013af285"
+  sha256 "1d705b011af647fd7d345ce4687764b824267c15d169f62a02c9b5a5dc3fcccb"
 
   url "https://github.com/krat-archiver/krat/releases/download/v#{version}/Krat_#{version}_universal.dmg",
       verified: "github.com/krat-archiver/krat/"

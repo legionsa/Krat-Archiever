@@ -83,7 +83,7 @@ Run as a normal user (installs to `~/.local/share`, no root required).
 `Krat_0.2.0_universal.dmg`:
 
 ```
-sha256 "71f31a8f01bfafb705342264d12f52629a9c2fda1d982377a7fc917b013af285"
+sha256 "1d705b011af647fd7d345ce4687764b824267c15d169f62a02c9b5a5dc3fcccb"
 ```
 
 The maintainer must update this sha256 after each new universal build. The cask
