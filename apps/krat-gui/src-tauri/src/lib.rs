@@ -1183,6 +1183,7 @@ async fn extract_and_open_cmd(
     let mut temp_dir = PathBuf::new();
     for attempt in 0..64u64 {
         let candidate = temp_root.join(format!("{}-{}-{}", std::process::id(), stamp, attempt));
+        #[allow(unused_mut)]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {

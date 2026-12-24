@@ -482,6 +482,7 @@ fn windows_registry_count() -> usize {
         .count()
 }
 
+#[cfg_attr(target_os = "windows", allow(clippy::needless_return))]
 pub fn install(exe_fallback: &Path) -> Result<FinderActionsResult, String> {
     #[cfg(target_os = "windows")]
     {
@@ -572,6 +573,7 @@ pub fn ensure_installed(exe_fallback: &Path) {
     }
 }
 
+#[cfg_attr(target_os = "windows", allow(clippy::needless_return))]
 pub fn status() -> FinderStatus {
     #[cfg(target_os = "windows")]
     {
@@ -624,6 +626,7 @@ pub fn status() -> FinderStatus {
     }
 }
 
+#[cfg_attr(target_os = "windows", allow(clippy::needless_return))]
 pub fn uninstall() -> Result<FinderActionsResult, String> {
     #[cfg(target_os = "windows")]
     {
