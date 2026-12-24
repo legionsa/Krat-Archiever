@@ -1,0 +1,130 @@
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{KratError, Result};
+use crate::model::Format;
+
+const KRAT_KGB_MAGIC: &[u8] = b"KRATKGB\x01";
+const ZPAQ_JIDAC_TAG: [u8; 13] = [
+    0x37, 0x6b, 0x53, 0x74, 0xa0, 0x31, 0x83, 0xd3, 0x8c, 0xb2, 0x28, 0xb0, 0xd3,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KgbFlavor {
+    Krat,
+    LegacyV1,
+    LegacyV2,
+}
+
+impl KgbFlavor {
+    pub fn label(self) -> &'static str {
+        match self {
+            KgbFlavor::Krat => "Krat KGB v1",
+            KgbFlavor::LegacyV1 => "legacy KGB 1.x (PAQ6)",
+            KgbFlavor::LegacyV2 => "legacy KGB 2 beta (PAQ6)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Detection {
+    pub format: Format,
+    pub description: String,
+    pub kgb_flavor: Option<KgbFlavor>,
+}
+
+impl Detection {
+    fn new(format: Format, description: impl Into<String>) -> Self {
+        Self {
+            format,
+            description: description.into(),
+            kgb_flavor: None,
+        }
+    }
+
+    fn kgb(flavor: KgbFlavor) -> Self {
+        Self {
+            format: Format::Kgb,
+            description: flavor.label().to_string(),
+            kgb_flavor: Some(flavor),
+        }
+    }
+}
+
+pub fn read_magic(path: &Path) -> Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut head = vec![0u8; 64];
+    let mut filled = 0usize;
+    while filled < head.len() {
+        let n = file.read(&mut head[filled..])?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    head.truncate(filled);
+    Ok(head)
+}
+
+pub fn detect_magic(head: &[u8]) -> Result<Detection> {
+    if head.starts_with(&[0x50, 0x4b, 0x03, 0x04])
+        || head.starts_with(&[0x50, 0x4b, 0x05, 0x06])
+        || head.starts_with(&[0x50, 0x4b, 0x07, 0x08])
+    {
+        return Ok(Detection::new(Format::Zip, "ZIP archive"));
+    }
+    if head.starts_with(&[0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]) {
+        return Ok(Detection::new(Format::SevenZip, "7-Zip archive"));
+    }
+    if head.starts_with(b"Rar!\x1a\x07\x01\x00") {
+        return Ok(Detection::new(Format::Rar, "RAR 5 archive"));
+    }
+    if head.starts_with(b"Rar!\x1a\x07\x00") {
+        return Ok(Detection::new(Format::Rar, "RAR 1.5-4.x archive"));
+    }
+    if head.starts_with(KRAT_KGB_MAGIC) {
+        return Ok(Detection::kgb(KgbFlavor::Krat));
+    }
+    if head.starts_with(b"KGB_arch -") {
+        return Ok(Detection::kgb(KgbFlavor::LegacyV1));
+    }
+    if head.starts_with(b"KGB2") {
+        return Ok(Detection::kgb(KgbFlavor::LegacyV2));
+    }
+    if head.starts_with(b"zPQ") || head.starts_with(&ZPAQ_JIDAC_TAG) {
+        return Ok(Detection::new(Format::Zpaq, "ZPAQ archive"));
+    }
+    if head.is_empty() {
+        return Err(KratError::UnsupportedFormat(
+            "file is empty; no archive signature found".into(),
+        ));
+    }
+    let hex: String = head
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Err(KratError::UnsupportedFormat(format!(
+        "unrecognized archive signature (first bytes: {hex})"
+    )))
+}
+
+pub fn sniff(path: &Path) -> Result<Detection> {
+    let head = read_magic(path)?;
+    detect_magic(&head).map_err(|e| match e {
+        KratError::UnsupportedFormat(msg) => {
+            let hint = path
+                .extension()
+                .and_then(|x| x.to_str())
+                .map(|x| format!(" (file extension .{x} is not trusted on its own)"))
+                .unwrap_or_default();
+            KratError::UnsupportedFormat(format!("{msg}{hint}"))
+        }
+        other => other,
+    })
+}

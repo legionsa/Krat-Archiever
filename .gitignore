@@ -1,0 +1,6 @@
+/target
+**/node_modules
+.DS_Store
+*.log
+apps/krat-gui/shot-*.png
+apps/krat-gui/src-tauri/gen

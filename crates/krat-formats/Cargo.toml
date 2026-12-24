@@ -1,0 +1,24 @@
+[package]
+name = "krat-formats"
+description = "Format adapters (zip, 7z, rar, kgb, optional zpaq) implementing Krat's unified archive API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+zpaq = ["dep:zpaq_rs"]
+
+[dependencies]
+krat-core.workspace = true
+krat-paq6.workspace = true
+zip.workspace = true
+sevenz-rust2.workspace = true
+rarchive.workspace = true
+zpaq_rs = { workspace = true, optional = true }
+rayon.workspace = true
+crc32fast.workspace = true
+serde.workspace = true

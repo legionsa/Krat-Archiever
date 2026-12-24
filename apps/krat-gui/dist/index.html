@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Krat, a memory-safe archiver continuing the KGB Archiver legacy">
+  <title>Krat</title>
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div id="app">
+    <header class="site-nav">
+      <div class="nav-inner">
+        <button class="wordmark" type="button" data-action="go-home" aria-label="Krat, go to home">
+          <span class="wordmark-brace" aria-hidden="true">{</span><span>krat</span><span class="wordmark-brace" aria-hidden="true">}</span>
+        </button>
+        <nav class="nav-modes" aria-label="Archive modes">
+          <button type="button" class="nav-link cat-lilac" data-action="go-view" data-view="analyze">Analyze</button>
+          <button type="button" class="nav-link cat-green" data-action="go-view" data-view="create">Create</button>
+          <button type="button" class="nav-link cat-orange" data-action="go-view" data-view="open">Open</button>
+          <button type="button" class="nav-link cat-blue" data-action="go-view" data-view="test">Test</button>
+        </nav>
+        <div class="nav-meta">
+          <span id="demo-badge" class="nav-demo" hidden>preview data</span>
+          <span class="nav-version" id="nav-version">v0.1.0 · Rust</span>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <section id="view-home" class="view home-view" data-view-panel="home" aria-labelledby="hero-title">
+        <div class="hero">
+          <div class="hero-blobs" aria-hidden="true">
+            <span class="blob blob-a"></span>
+            <span class="blob blob-b"></span>
+            <span class="blob blob-c"></span>
+            <span class="blob blob-d"></span>
+          </div>
+          <div class="hero-inner container">
+            <p class="eyebrow hero-eyebrow">{ Krat: the KGB Archiver legacy, rebuilt in Rust }</p>
+            <h1 id="hero-title" class="hero-display">Squeeze<br><span class="hero-line">everything<span class="hero-period">.</span></span></h1>
+            <div class="hero-foot">
+              <p class="hero-lede">A memory-safe archiver for ZIP, 7z, RAR, KGB and ZPAQ. Krat reads entropy and forecasts the ratio and peak RAM in both directions before it starts a slow run.</p>
+              <div class="hero-actions">
+                <button class="pill pill-lg pill-primary" type="button" data-action="hero-analyze">Choose files to analyze</button>
+                <button class="pill pill-lg" type="button" data-action="hero-open">Open an archive</button>
+              </div>
+              <p class="hero-hint">or drop files or an archive anywhere in this window</p>
+            </div>
+            <ul class="hero-facts" aria-label="What Krat guarantees">
+              <li>Clean-room PAQ6 lineage codec</li>
+              <li>Zip Slip and bomb guards on by default</li>
+              <li>No network calls, no telemetry</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="tools container">
+          <p class="eyebrow">{ Four things Krat does }</p>
+          <div class="tool" data-tool="analyze">
+            <div class="tool-art" aria-hidden="true"><span class="shape shape-lilac"></span></div>
+            <div class="tool-copy">
+              <span class="cat cat-lilac">Analyze</span>
+              <h2 class="tool-title">Know before you squeeze.</h2>
+              <p class="tool-body">Order-0 and order-1 entropy, a content-defined dedup estimate and peak RAM for both compression and extraction. Measured from up to a 64 MB sample, usually in well under a second.</p>
+              <button class="pill" type="button" data-action="go-view" data-view="analyze">Analyze a folder</button>
+            </div>
+          </div>
+          <hr class="hairline">
+          <div class="tool tool-reverse" data-tool="create">
+            <div class="tool-art" aria-hidden="true"><span class="shape shape-green"></span></div>
+            <div class="tool-copy">
+              <span class="cat cat-green">Create</span>
+              <h2 class="tool-title">Four presets. One honest promise.</h2>
+              <p class="tool-body">Compatible writes ZIP. Balanced writes a solid 7z LZMA2 stream. Extreme writes ZPAQ through libzpaq. Legacy KGB writes the PAQ6 lineage .kgb stream with memory presets from 1.5 MB to 1.6 GB, and shows you the RAM before you commit.</p>
+              <button class="pill" type="button" data-action="go-view" data-view="create">Set up an archive</button>
+            </div>
+          </div>
+          <hr class="hairline">
+          <div class="tool" data-tool="open">
+            <div class="tool-art" aria-hidden="true"><span class="shape shape-orange"></span></div>
+            <div class="tool-copy">
+              <span class="cat cat-orange">Open</span>
+              <h2 class="tool-title">Look inside before you unpack.</h2>
+              <p class="tool-body">Search entries, read methods and flags, and see which RAR members cannot be decoded before a byte is written. Extract only what you pick. Every file is staged to a temp name, checked against its CRC, then moved into place.</p>
+              <button class="pill" type="button" data-action="go-view" data-view="open">Open an archive</button>
+            </div>
+          </div>
+          <hr class="hairline">
+          <div class="tool tool-reverse" data-tool="test">
+            <div class="tool-art" aria-hidden="true"><span class="shape shape-blue"></span></div>
+            <div class="tool-copy">
+              <span class="cat cat-blue">Test</span>
+              <h2 class="tool-title">Check every byte.</h2>
+              <p class="tool-body">Verify stored checksums without writing to disk. Krat reads every entry of ZIP, 7z, RAR, KGB and ZPAQ archives and reports failures file by file, including whole-archive ZPAQ checks through libzpaq's own test mode.</p>
+              <button class="pill" type="button" data-action="go-view" data-view="test">Verify an archive</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="formats container">
+          <p class="eyebrow">{ What it reads and writes }</p>
+          <div class="formats-head">
+            <h2 class="section-title">Five formats under one dark roof.</h2>
+            <p class="section-note">RAR creation is intentionally absent: the RAR algorithm is proprietary, and RARLAB's UnRAR license forbids building an encoder from its code. Krat reads RAR with the pure-Rust rarchive crate instead.</p>
+          </div>
+          <dl class="format-list">
+            <div class="format-row">
+              <dt>ZIP</dt>
+              <dd><span class="role role-both">Read and write</span> Deflate output with selectable level, ZIP64 and WinZip AES-256 encryption. Stored, Deflate, Bzip2, Zstd, LZMA, XZ and PPMd entries read back.</dd>
+            </div>
+            <div class="format-row">
+              <dt>7z</dt>
+              <dd><span class="role role-both">Read and write</span> Solid LZMA2 writing with an optional AES-256 encrypted header. Reads LZMA, LZMA2, PPMd and BZip2 streams, including solid blocks.</dd>
+            </div>
+            <div class="format-row">
+              <dt>RAR</dt>
+              <dd><span class="role role-read">Read only</span> RAR 1.5 through 5.x, solid streams, AES-256 and volumes. Unsupported members, such as RAR 7 dictionaries over 4 GB, are named before decoding starts.</dd>
+            </div>
+            <div class="format-row">
+              <dt>KGB</dt>
+              <dd><span class="role role-both">Read and write</span> A clean-room Rust context-mixing stream in a versioned KGB v1 container, with -m0 to -m9 memory presets and optional XChaCha20-Poly1305 encryption keyed by Argon2id. Legacy KGB 1.x and 2 beta streams are detected and reported honestly, not silently misread.</dd>
+            </div>
+            <div class="format-row">
+              <dt>ZPAQ</dt>
+              <dd><span class="role role-both">Read and write</span> JIDAC archives handled by libzpaq through the zpaq Cargo feature. Create, list, verify and extract, including native -key encryption. Enabled in this desktop build.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="view-analyze" class="view workspace" data-view-panel="analyze" hidden aria-labelledby="analyze-title">
+        <div class="container">
+          <header class="view-head">
+            <p class="eyebrow">{ Measure first }</p>
+            <div class="view-title-row">
+              <div>
+                <span class="cat cat-lilac">Analyze</span>
+                <h1 class="view-title" id="analyze-title">Know before you squeeze.</h1>
+              </div>
+              <p class="view-intro">Entropy, dedup and peak RAM for every preset, computed before a single byte is compressed.</p>
+            </div>
+          </header>
+          <div class="analyze-layout">
+            <section class="panel sources-panel" aria-labelledby="analyze-sources-title">
+              <div class="panel-head">
+                <h2 class="panel-title" id="analyze-sources-title">Sources</h2>
+                <div class="panel-actions">
+                  <button class="pill pill-sm" type="button" data-action="analyze-add-files">Add files</button>
+                  <button class="pill pill-sm" type="button" data-action="analyze-add-folder">Add folder</button>
+                  <button class="text-btn" type="button" data-action="analyze-clear">Clear</button>
+                </div>
+              </div>
+              <div id="analyze-sources" class="sources-list"></div>
+            </section>
+            <section id="analyze-output" class="analyze-output" aria-live="polite"></section>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-create" class="view workspace" data-view-panel="create" hidden aria-labelledby="create-title">
+        <div class="container">
+          <header class="view-head">
+            <p class="eyebrow">{ Squeeze it }</p>
+            <div class="view-title-row">
+              <div>
+                <span class="cat cat-green">Create</span>
+                <h1 class="view-title" id="create-title">Pick a preset and go.</h1>
+              </div>
+              <p class="view-intro">The form shows real RAM numbers for the level you choose. Cancel is always on the table while it runs.</p>
+            </div>
+          </header>
+          <div class="create-layout">
+            <section class="panel create-form-panel" aria-label="Archive setup">
+              <div class="field-block">
+                <div class="panel-head">
+                  <h2 class="panel-title">Sources</h2>
+                  <div class="panel-actions">
+                    <button class="pill pill-sm" type="button" data-action="create-add-files">Add files</button>
+                    <button class="pill pill-sm" type="button" data-action="create-add-folder">Add folder</button>
+                    <button class="text-btn" type="button" data-action="create-clear">Clear</button>
+                  </div>
+                </div>
+                <div id="create-sources" class="sources-list compact"></div>
+              </div>
+              <hr class="hairline">
+              <fieldset class="field-block preset-fieldset">
+                <legend class="panel-title">Preset</legend>
+                <div id="create-presets" class="preset-list"></div>
+              </fieldset>
+              <hr class="hairline">
+              <div class="field-block">
+                <label class="field-label" for="create-dest">Save archive to</label>
+                <div class="input-row">
+                  <input id="create-dest" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="Choose a destination">
+                  <button class="pill pill-sm" type="button" data-action="create-pick-dest">Choose location</button>
+                </div>
+                <p class="field-hint" id="create-dest-hint"></p>
+              </div>
+              <div class="field-row">
+                <div class="field-block">
+                  <label class="field-label" for="create-level">Level</label>
+                  <select id="create-level" class="select-input"></select>
+                  <p class="field-hint" id="create-level-hint"></p>
+                </div>
+                <div class="field-block">
+                  <label class="field-label" for="create-password">Password <span class="field-hint-inline">optional</span></label>
+                  <input id="create-password" class="text-input" type="password" autocomplete="new-password" placeholder="Leave empty for no encryption">
+                </div>
+              </div>
+              <p class="field-hint" id="create-crypto-hint"></p>
+              <div class="form-actions">
+                <button class="pill pill-primary" type="button" id="create-start" data-action="create-start">Start compression</button>
+                <span class="field-hint" id="create-blocker"></span>
+              </div>
+            </section>
+            <section id="create-job" class="create-job" aria-live="polite"></section>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-open" class="view workspace" data-view-panel="open" hidden aria-labelledby="open-title">
+        <div class="container">
+          <header class="view-head">
+            <p class="eyebrow">{ Unpack safely }</p>
+            <div class="view-title-row">
+              <div>
+                <span class="cat cat-orange">Open</span>
+                <h1 class="view-title" id="open-title">Look inside first.</h1>
+              </div>
+              <p class="view-intro">Read entries, pick what you need, and extract through temp files that only move into place after the CRC matches.</p>
+            </div>
+          </header>
+          <div id="open-body"></div>
+        </div>
+      </section>
+
+      <section id="view-test" class="view workspace" data-view-panel="test" hidden aria-labelledby="test-title">
+        <div class="container">
+          <header class="view-head">
+            <p class="eyebrow">{ Check every byte }</p>
+            <div class="view-title-row">
+              <div>
+                <span class="cat cat-blue">Test</span>
+                <h1 class="view-title" id="test-title">Trust, then verify.</h1>
+              </div>
+              <p class="view-intro">Read every entry and compare it with the checksums stored in the archive. Nothing is written to disk.</p>
+            </div>
+          </header>
+          <div class="test-layout">
+            <section class="panel test-controls" aria-label="Archive to verify">
+              <div class="field-block">
+                <label class="field-label" for="test-path">Archive</label>
+                <div class="input-row">
+                  <input id="test-path" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="Choose a .zip, .7z, .rar, .kgb or .zpaq archive">
+                  <button class="pill pill-sm" type="button" data-action="test-pick">Choose archive</button>
+                </div>
+              </div>
+              <div class="field-block">
+                <label class="field-label" for="test-password">Password <span class="field-hint-inline">only if encrypted</span></label>
+                <input id="test-password" class="text-input" type="password" autocomplete="off" placeholder="Leave empty for unencrypted archives">
+              </div>
+              <div id="test-info" class="test-info"></div>
+              <div class="form-actions">
+                <button class="pill pill-primary" type="button" id="test-start" data-action="test-start">Verify archive</button>
+                <button class="pill" type="button" data-action="test-cancel" id="test-cancel" hidden>Cancel</button>
+              </div>
+            </section>
+            <section id="test-result" class="test-result" aria-live="polite"></section>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <p class="wordmark footer-mark" aria-hidden="true"><span class="wordmark-brace">{</span><span>krat</span><span class="wordmark-brace">}</span></p>
+          <p class="footer-copy">A memory-safe archiver continuing the KGB Archiver legacy. MIT OR Apache-2.0. Runs entirely on this machine: no telemetry, no network calls.</p>
+        </div>
+        <ul class="footer-facts">
+          <li><span class="footer-key">Codec</span> Clean-room PAQ6 lineage, plus LZMA2 through sevenz-rust2 and context mixing through libzpaq.</li>
+          <li><span class="footer-key">Guards</span> Path traversal rejection, symlink refusal by default, decompression-bomb caps, staged extraction.</li>
+          <li><span class="footer-key">Stack</span> Rust workspace with a Tauri 2 shell. Core crates forbid unsafe code.</li>
+        </ul>
+      </div>
+    </footer>
+  </div>
+
+  <div id="drop-overlay" class="drop-overlay" hidden aria-hidden="true">
+    <div class="drop-card">
+      <p class="eyebrow drop-eyebrow">{ Drop it }</p>
+      <p class="drop-title">Let go to hand these to Krat.</p>
+      <p class="drop-hint">Folders and loose files start an analysis. An archive opens in the extractor.</p>
+    </div>
+  </div>
+
+  <div id="modal-root" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-message">
+      <p class="eyebrow" id="modal-eyebrow">{ Locked }</p>
+      <h2 class="modal-title" id="modal-title"></h2>
+      <form id="modal-form" novalidate>
+        <p class="modal-message" id="modal-message"></p>
+        <label class="field-label" for="modal-input" id="modal-label">Password</label>
+        <input id="modal-input" class="text-input" type="password" autocomplete="off" spellcheck="false">
+        <p class="modal-error" id="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button class="pill pill-primary" type="submit">Unlock archive</button>
+          <button class="pill" type="button" data-action="modal-cancel">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>
+    <p class="noscript">Krat's interface needs JavaScript. The krat command-line tool covers the same archive operations without it.</p>
+  </noscript>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
