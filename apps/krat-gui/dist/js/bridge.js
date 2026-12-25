@@ -143,6 +143,10 @@ export async function pickInstaller() {
   return invoke("pick_installer_cmd");
 }
 
+export async function exportInstaller(packagePath, outputPath) {
+  return invoke("installer_export_cmd", { packagePath, outputPath });
+}
+
 export async function setupNativeDrop(handler) {
   if (!IS_TAURI) return;
   const tauri = window.__TAURI__;

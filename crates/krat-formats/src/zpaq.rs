@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use krat_core::{
     collect_sources, resolve_conflict_target, sanitize_entry_path, ArchiveInfo, ArchiveReader,
@@ -46,6 +47,21 @@ fn move_file(source: &Path, target: &Path) -> Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
+    if let Ok(meta) = fs::symlink_metadata(target) {
+        if meta.file_type().is_symlink() {
+            return Err(KratError::UnsafePath(format!(
+                "refusing to overwrite symlink {}",
+                target.display()
+            )));
+        }
+        if meta.is_dir() {
+            return Err(KratError::Io(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("{} is an existing directory", target.display()),
+            )));
+        }
+        let _ = fs::remove_file(target);
+    }
     match fs::rename(source, target) {
         Ok(()) => Ok(()),
         Err(_) => {
@@ -73,6 +89,159 @@ fn map_zpaq_err(err: zpaq_rs::ZpaqError, password_supplied: bool) -> KratError {
 fn run_zpaq(args: &[String], password_supplied: bool) -> Result<zpaq_rs::ZpaqCommandOutput> {
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     zpaq_rs::zpaq_command(&refs).map_err(|e| map_zpaq_err(e, password_supplied))
+}
+
+fn zpaq_helper_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("KRAT_ZPAQ_HELPER") {
+        let candidate = PathBuf::from(path);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    let exe = std::env::current_exe().ok()?;
+    let name = exe.file_name()?.to_string_lossy().to_ascii_lowercase();
+    if matches!(
+        name.as_str(),
+        "krat" | "krat.exe" | "krat-gui" | "krat-gui.exe"
+    ) {
+        Some(exe)
+    } else {
+        None
+    }
+}
+
+/// Entry point for the hidden `--krat-zpaq-helper` mode used by the CLI and
+/// desktop app. Running libzpaq in a child process lets the parent report
+/// progress and kill the decoder/encoder mid-run when Cancel is pressed.
+#[cfg(feature = "zpaq")]
+pub fn zpaq_helper_run(args: &[String]) -> i32 {
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    match zpaq_rs::zpaq_command(&refs) {
+        Ok(output) => {
+            print!("{}", output.stdout);
+            eprint!("{}", output.stderr);
+            0
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            1
+        }
+    }
+}
+
+struct CaptureGuard {
+    paths: Vec<PathBuf>,
+}
+
+impl Drop for CaptureGuard {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+fn unique_capture_file(prefix: &str) -> Result<(PathBuf, fs::File)> {
+    let parent = std::env::temp_dir();
+    fs::create_dir_all(&parent)?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for attempt in 0..64u64 {
+        let path = parent.join(format!("{prefix}-{}-{stamp}-{attempt}", std::process::id()));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Err(KratError::Io(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not allocate a temporary ZPAQ capture file",
+    )))
+}
+
+fn run_zpaq_monitored<F: FnMut()>(
+    args: &[String],
+    password_supplied: bool,
+    helper: Option<&Path>,
+    cwd: Option<&Path>,
+    cancel: &CancelToken,
+    mut on_poll: F,
+) -> Result<zpaq_rs::ZpaqCommandOutput> {
+    let Some(helper) = helper else {
+        return run_zpaq(args, password_supplied);
+    };
+    let (out_path, out_file) = unique_capture_file("krat-zpaq-out")?;
+    let (err_path, err_file) = unique_capture_file("krat-zpaq-err")?;
+    let _guard = CaptureGuard {
+        paths: vec![out_path.clone(), err_path.clone()],
+    };
+    let mut command = Command::new(helper);
+    command
+        .arg("--krat-zpaq-helper")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out_file))
+        .stderr(Stdio::from(err_file));
+    if let Some(dir) = cwd {
+        command.current_dir(dir);
+    }
+    let mut child = command.spawn().map_err(|err| {
+        KratError::Io(std::io::Error::new(
+            err.kind(),
+            format!("could not start ZPAQ helper {}: {err}", helper.display()),
+        ))
+    })?;
+    let status = loop {
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(KratError::Cancelled);
+        }
+        on_poll();
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(80)),
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(err.into());
+            }
+        }
+    };
+    let read_capped = |path: &Path| -> String {
+        let bytes = fs::read(path).unwrap_or_default();
+        let end = bytes.len().min(32 * 1024);
+        String::from_utf8_lossy(&bytes[..end]).to_string()
+    };
+    let stdout = read_capped(&out_path);
+    let stderr = read_capped(&err_path);
+    if !status.success() {
+        let combined = format!("{stderr}\n{stdout}");
+        let lower = combined.to_ascii_lowercase();
+        if lower.contains("password") || lower.contains("key") {
+            return Err(map_zpaq_err(
+                zpaq_rs::ZpaqError::Ffi(combined.trim().to_string()),
+                password_supplied,
+            ));
+        }
+        let detail = combined
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("helper exited with an error");
+        return Err(KratError::InvalidArchive(format!("ZPAQ: {detail}")));
+    }
+    Ok(zpaq_rs::ZpaqCommandOutput { stdout, stderr })
 }
 
 fn parse_listing(text: &str) -> Vec<EntryMeta> {
@@ -206,18 +375,26 @@ impl ZpaqArchive {
             .collect();
         let selected_files = selected.iter().filter(|e| !e.is_dir).count() as u32;
         let bytes_total: u64 = selected.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+        let helper = zpaq_helper_path();
         let reporter =
             ProgressReporter::new("extract", bytes_total, selected_files, progress.clone());
-        reporter.set_message(
-            "Extracting ZPAQ archive",
-            "libzpaq decodes in one pass; per-file progress is not available",
-        );
+        if helper.is_some() {
+            reporter.set_message(
+                "Extracting ZPAQ archive",
+                "libzpaq runs in a helper process; progress tracks extracted files and Cancel stops it",
+            );
+        } else {
+            reporter.set_message(
+                "Extracting ZPAQ archive",
+                "libzpaq decodes in one pass; per-file progress is not available",
+            );
+        }
 
         let policy = options.effective_conflict();
-        let staging = if policy == ConflictPolicy::Overwrite {
-            None
-        } else {
+        let staging = if helper.is_some() || policy != ConflictPolicy::Overwrite {
             Some(StagingDir::new()?)
+        } else {
+            None
         };
         let archive_str = self.path.to_string_lossy().to_string();
         let dest_str = options.dest.to_string_lossy().to_string();
@@ -275,7 +452,41 @@ impl ZpaqArchive {
             args.push(password.clone());
         }
         cancel.check()?;
-        let output = run_zpaq(&args, self.password.is_some())?;
+        let progress_entries: Vec<(String, u64)> = self
+            .info
+            .entries
+            .iter()
+            .filter(|e| !e.is_dir && is_wanted(&selection, &e.path))
+            .filter_map(|e| {
+                sanitize_entry_path(&e.path)
+                    .ok()
+                    .map(|rel| (rel.to_string_lossy().replace('\\', "/"), e.size))
+            })
+            .collect();
+        let progress_root = work_root.clone();
+        let mut last_progress = 0u64;
+        let mut on_poll = || {
+            let done: u64 = progress_entries
+                .iter()
+                .map(|(rel, size)| {
+                    fs::metadata(progress_root.join(rel))
+                        .map(|m| m.len().min(*size))
+                        .unwrap_or(0)
+                })
+                .sum();
+            if done != last_progress {
+                last_progress = done;
+                reporter.set_bytes(done, None);
+            }
+        };
+        let output = run_zpaq_monitored(
+            &args,
+            self.password.is_some(),
+            helper.as_deref(),
+            None,
+            cancel,
+            &mut on_poll,
+        )?;
         let _ = output;
         if cancel.is_cancelled() {
             return Err(KratError::Cancelled);
@@ -378,7 +589,16 @@ impl ZpaqArchive {
             args.push(password.clone());
         }
         cancel.check()?;
-        match run_zpaq(&args, self.password.is_some()) {
+        let helper = zpaq_helper_path();
+        let mut on_poll = || {};
+        match run_zpaq_monitored(
+            &args,
+            self.password.is_some(),
+            helper.as_deref(),
+            None,
+            cancel,
+            &mut on_poll,
+        ) {
             Ok(_) => {
                 reporter.finish("Verification complete");
                 Ok(TestReport {
@@ -508,17 +728,45 @@ pub fn create_zpaq(
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(2)
-        .clamp(1, 8);
+        .clamp(1, 16);
+    let helper = zpaq_helper_path();
+    let progress_total = if helper.is_some() {
+        let analyze_options = krat_core::AnalyzeOptions {
+            progress: ProgressSink::none(),
+            cancel: CancelToken::new(),
+            ..Default::default()
+        };
+        krat_core::analyze_paths(&options.sources, &analyze_options)
+            .ok()
+            .and_then(|report| {
+                report
+                    .estimates
+                    .iter()
+                    .find(|estimate| estimate.preset == krat_core::Preset::Extreme)
+                    .map(|estimate| estimate.estimated_bytes)
+            })
+            .filter(|value| *value > 0)
+            .unwrap_or(collection.total_bytes.max(1))
+    } else {
+        collection.total_bytes
+    };
     let reporter = ProgressReporter::new(
         "create",
-        collection.total_bytes,
+        progress_total,
         collection.file_count,
         progress.clone(),
     );
-    reporter.set_message(
-        "Compressing ZPAQ archive",
-        "libzpaq (JIDAC) runs in one pass; progress and cancel are checked before and after",
-    );
+    if helper.is_some() {
+        reporter.set_message(
+            "Compressing ZPAQ archive",
+            "libzpaq runs in a helper process; progress tracks archive growth and Cancel stops it",
+        );
+    } else {
+        reporter.set_message(
+            "Compressing ZPAQ archive",
+            "libzpaq (JIDAC) runs in one pass; progress and cancel are checked before and after",
+        );
+    }
     cancel.check()?;
 
     let archive_str = dest_abs.to_string_lossy().to_string();
@@ -533,7 +781,26 @@ pub fn create_zpaq(
         args.push(password.to_string());
     }
 
-    let run_result = {
+    let run_result = if let Some(helper_path) = helper.as_deref() {
+        let progress_dest = dest_abs.clone();
+        let mut last_progress = 0u64;
+        let mut on_poll = || {
+            let size = fs::metadata(&progress_dest).map(|m| m.len()).unwrap_or(0);
+            let done = size.min(progress_total);
+            if done != last_progress {
+                last_progress = done;
+                reporter.set_bytes(done, None);
+            }
+        };
+        run_zpaq_monitored(
+            &args,
+            options.effective_password().is_some(),
+            Some(helper_path),
+            Some(&common),
+            cancel,
+            &mut on_poll,
+        )
+    } else {
         let _guard = ZPAQ_CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let previous_dir = std::env::current_dir()?;
         std::env::set_current_dir(&common).map_err(|e| {
@@ -577,4 +844,103 @@ pub fn create_zpaq(
         elapsed_ms: started.elapsed().as_millis() as u64,
         warnings,
     })
+}
+
+#[cfg(all(test, feature = "zpaq", unix))]
+mod helper_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn helper_script(dir: &Path) -> PathBuf {
+        let path = dir.join("fake-zpaq-helper.sh");
+        fs::write(
+            &path,
+            r#"#!/bin/sh
+if [ "$1" = "--krat-zpaq-helper" ]; then shift; fi
+if [ "$1" = "slow" ]; then
+  sleep 5
+  exit 0
+fi
+if [ "$1" = "fail" ]; then
+  echo "password incorrect" >&2
+  exit 1
+fi
+if [ "$1" = "poll" ]; then
+  sleep 0.35
+  echo "OUT:$*"
+  exit 0
+fi
+exit 1
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("krat-zpaq-helper-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn helper_cancel_kills_running_process() {
+        let dir = temp_dir("cancel");
+        let helper = helper_script(&dir);
+        let cancel = CancelToken::new();
+        let cancel_thread = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            cancel_thread.cancel();
+        });
+        let started = Instant::now();
+        let err = run_zpaq_monitored(&["slow".into()], false, Some(&helper), None, &cancel, || {})
+            .unwrap_err();
+        assert!(matches!(err, KratError::Cancelled), "got {err:?}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn helper_reports_progress_and_password_errors() {
+        let dir = temp_dir("progress");
+        let helper = helper_script(&dir);
+        let mut polls = 0u32;
+        let output = run_zpaq_monitored(
+            &["poll".into()],
+            false,
+            Some(&helper),
+            None,
+            &CancelToken::new(),
+            || polls += 1,
+        )
+        .unwrap();
+        assert!(polls >= 2, "expected multiple progress polls, got {polls}");
+        assert!(output.stdout.contains("OUT:poll"));
+
+        let err = run_zpaq_monitored(
+            &["fail".into()],
+            false,
+            Some(&helper),
+            None,
+            &CancelToken::new(),
+            || {},
+        )
+        .unwrap_err();
+        assert!(matches!(err, KratError::PasswordRequired), "got {err:?}");
+        let err = run_zpaq_monitored(
+            &["fail".into()],
+            true,
+            Some(&helper),
+            None,
+            &CancelToken::new(),
+            || {},
+        )
+        .unwrap_err();
+        assert!(matches!(err, KratError::WrongPassword), "got {err:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

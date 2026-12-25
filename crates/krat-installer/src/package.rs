@@ -10,8 +10,8 @@ use sha2::{Digest, Sha256};
 use crate::error::InstallerError;
 use crate::fs_util::{replace_file, unique_temp_in, write_atomic, TempGuard};
 use crate::model::{
-    decode_side_image, now_unix, InstallerManifest, PACKAGE_MAGIC, PACKAGE_VERSION,
-    MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES,
+    decode_side_image, now_unix, InstallerManifest, MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES,
+    PACKAGE_MAGIC, PACKAGE_VERSION,
 };
 use crate::sign::{verify_manifest_signature, SignatureVerification};
 
@@ -242,9 +242,11 @@ pub fn inspect_package(
         &CancelToken::new(),
         "Verifying installer package",
     )?;
-    let side_image_data_url = parsed.manifest.side_image.as_ref().map(|image| {
-        format!("data:{};base64,{}", image.mime, image.base64)
-    });
+    let side_image_data_url = parsed
+        .manifest
+        .side_image
+        .as_ref()
+        .map(|image| format!("data:{};base64,{}", image.mime, image.base64));
     Ok(PackageInfo {
         package_path: package.to_string_lossy().to_string(),
         package_size: parsed.file_len,
@@ -406,8 +408,9 @@ pub fn install_package(
         files_extracted: extract.files_extracted,
         bytes_written: extract.bytes_written,
     };
-    let receipt_bytes = serde_json::to_vec_pretty(&receipt)
-        .map_err(|err| InstallerError::InvalidPackage(format!("receipt serialization failed: {err}")))?;
+    let receipt_bytes = serde_json::to_vec_pretty(&receipt).map_err(|err| {
+        InstallerError::InvalidPackage(format!("receipt serialization failed: {err}"))
+    })?;
     write_atomic(&receipt_path, &receipt_bytes)?;
 
     emit_progress(

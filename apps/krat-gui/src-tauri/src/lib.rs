@@ -558,8 +558,32 @@ fn queue_request(app: &AppHandle, request: OpenRequest) {
 
 fn parse_startup_request() -> Option<OpenRequest> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    parse_startup_args(&args)
+}
+
+fn parse_startup_args(args: &[String]) -> Option<OpenRequest> {
     if args.is_empty() {
         return None;
+    }
+    if args[0] == "--installer" && args.len() >= 2 {
+        let path = Path::new(&args[1]);
+        if path.is_file() && installer_cmd::is_installer_extension(&args[1]) {
+            return Some(OpenRequest {
+                action: "installer".into(),
+                paths: vec![args[1].clone()],
+                preset: None,
+            });
+        }
+    }
+    if let Some(value) = args[0].strip_prefix("--installer=") {
+        let path = Path::new(value);
+        if path.is_file() && installer_cmd::is_installer_extension(value) {
+            return Some(OpenRequest {
+                action: "installer".into(),
+                paths: vec![value.to_string()],
+                preset: None,
+            });
+        }
     }
     if args[0] == "--compress" && args.len() >= 3 {
         let preset = match args[1].as_str() {
@@ -1334,6 +1358,7 @@ pub fn run() {
             installer_cmd::installer_open_cmd,
             installer_cmd::installer_install_cmd,
             installer_cmd::pick_installer_cmd,
+            installer_cmd::installer_export_cmd,
             updater::check_for_updates_cmd,
             updater::download_update_cmd,
             updater::open_downloaded_update_cmd,
@@ -1513,6 +1538,22 @@ mod tests {
             assert_eq!(args, vec![std::ffi::OsString::from("/tmp/x.txt")]);
         }
         let _ = path;
+    }
+
+    #[test]
+    fn startup_installer_flag_is_recognized() {
+        let dir = std::env::temp_dir().join(format!("krat-gui-startup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let pkg = dir.join("demo.kratinst");
+        fs::write(&pkg, b"x").unwrap();
+        let request =
+            parse_startup_args(&["--installer".into(), pkg.to_string_lossy().to_string()]).unwrap();
+        assert_eq!(request.action, "installer");
+        assert_eq!(request.paths.len(), 1);
+        let inline = parse_startup_args(&[format!("--installer={}", pkg.display())]).unwrap();
+        assert_eq!(inline.action, "installer");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

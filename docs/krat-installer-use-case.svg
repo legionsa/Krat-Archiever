@@ -1,92 +1,168 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" role="img" aria-labelledby="title desc">
-  <title id="title">Krat use-case comic: open legacy archives, build a signed installer, customize the wizard</title>
-  <desc id="desc">A four-panel minimalist chalkboard comic showing Krat opening a legacy KGB archive, choosing compression tiers with estimated sizes, customizing a signed VirusTotal-scanned installer with a side image, and running the Welcome, Terms, Install wizard.</desc>
-  <rect width="1280" height="760" fill="#0e100f"/>
-  <!-- panel frames -->
-  <g fill="#141714" stroke="#fffce1" stroke-opacity="0.18">
-    <rect x="36" y="36" width="590" height="330" rx="22"/>
-    <rect x="654" y="36" width="590" height="330" rx="22"/>
-    <rect x="36" y="394" width="590" height="330" rx="22"/>
-    <rect x="654" y="394" width="590" height="330" rx="22"/>
-  </g>
-  <!-- titles -->
-  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#abff84" font-size="14" letter-spacing="2">
-    <text x="62" y="72">01 · OPEN LEGACY ARCHIVES</text>
-    <text x="680" y="72">02 · PICK A SIZE / SPEED TIER</text>
-    <text x="62" y="430">03 · CUSTOMIZE + SIGN YOUR INSTALLER</text>
-    <text x="680" y="430">04 · MINIMAL INSTALLER WIZARD</text>
-  </g>
-  <!-- panel 1 -->
-  <g font-family="Inter, ui-sans-serif, system-ui" fill="#fffce1">
-    <rect x="72" y="132" width="150" height="176" rx="14" fill="#1a1e18" stroke="#fffce1" stroke-opacity="0.3"/>
-    <path d="M98 160h44l12 14h42v104H98z" fill="none" stroke="#ff7a45" stroke-width="4"/>
-    <text x="98" y="252" font-family="ui-monospace, Menlo, monospace" font-size="26" fill="#ff7a45">.kgb</text>
-    <text x="98" y="286" font-size="13" fill="#fffce19a">old KGB 1.x / 2 beta</text>
-    <path d="M238 220h74" stroke="#abff84" stroke-width="4" stroke-linecap="round"/>
-    <path d="m302 208 16 12-16 12" fill="none" stroke="#abff84" stroke-width="4" stroke-linecap="round"/>
-    <rect x="326" y="116" width="266" height="210" rx="16" fill="#0e100f" stroke="#fffce1" stroke-opacity="0.5"/>
-    <rect x="326" y="116" width="266" height="34" rx="16" fill="#171a17"/>
-    <circle cx="348" cy="133" r="5" fill="#ff7a45"/><circle cx="366" cy="133" r="5" fill="#ffd166"/><circle cx="384" cy="133" r="5" fill="#abff84"/>
-    <text x="346" y="180" font-size="20" font-weight="700">Krat opens it safely</text>
-    <text x="346" y="210" font-size="14" fill="#fffce1b8">KGB · RAR · 7z · ZIP · ZPAQ</text>
-    <text x="346" y="236" font-size="13" fill="#fffce1a0">PAQ6 lineage + KGB2 AES</text>
-    <text x="346" y="258" font-size="13" fill="#fffce1a0">independent RAR decoder</text>
-    <rect x="346" y="282" width="104" height="26" rx="13" fill="#0ae448"/>
-    <text x="360" y="300" font-size="12" font-weight="700" fill="#0e100f">extract in Krat</text>
-  </g>
-  <!-- panel 2 -->
-  <g font-family="Inter, ui-sans-serif, system-ui" fill="#fffce1">
-    <text x="690" y="112" font-size="15" fill="#fffce1a8">Fastest · larger  →  Slowest · smallest</text>
-    <g font-size="14">
-      <rect x="690" y="132" width="504" height="42" rx="12" fill="#1b211a" stroke="#abff84" stroke-opacity="0.6"/>
-      <text x="708" y="159" font-weight="600">Fastest · ZIP Deflate 1</text><text x="1020" y="159" fill="#abff84">≈ 112 MB</text>
-      <rect x="690" y="182" width="504" height="42" rx="12" fill="#191d18" stroke="#fffce1" stroke-opacity="0.2"/>
-      <text x="708" y="209">Balanced · 7z LZMA2</text><text x="1034" y="209" fill="#abff84">≈ 71 MB</text>
-      <rect x="690" y="232" width="504" height="42" rx="12" fill="#191d18" stroke="#fffce1" stroke-opacity="0.2"/>
-      <text x="708" y="259">Small · 7z max</text><text x="1034" y="259" fill="#abff84">≈ 62 MB</text>
-      <rect x="690" y="282" width="504" height="42" rx="12" fill="#191d18" stroke="#fffce1" stroke-opacity="0.2"/>
-      <text x="708" y="309">Smallest · ZPAQ</text><text x="1034" y="309" fill="#abff84">≈ 55 MB</text>
+  <title id="title">Krat Archiver use-case comic — open legacy archives, compare compression speed/size, customize and sign an installer, minimal installer wizard</title>
+  <desc id="desc">Four-panel dark green comic: KGB/RAR/ZIP/7z/ZST/Brotli/TAR legacy archive extraction; ZIP, 7Z, 7Z Ultra and KGB/KGB2 size-versus-speed tiers; custom welcome/theme and code signing; minimal installer wizard with terms checkbox and signed badge.</desc>
+  <rect width="1280" height="760" fill="#0a110e"/>
+  <defs>
+    <linearGradient id="gcard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#131c17"/><stop offset="1" stop-color="#0d1511"/>
+    </linearGradient>
+    <linearGradient id="ggreen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2bbf76"/><stop offset="1" stop-color="#6cf0a2"/>
+    </linearGradient>
+    <linearGradient id="gside" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f8f60"/><stop offset="1" stop-color="#123f2c"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+    <!-- PANEL 01 -->
+    <g transform="translate(32,30)">
+      <rect width="598" height="334" rx="18" fill="url(#gcard)" stroke="#26362d"/>
+      <text x="22" y="36" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="700" fill="#63e39d" letter-spacing="2">01  |  OPEN LEGACY ARCHIVES</text>
+      <text x="22" y="57" font-size="11.5" fill="#a9b8b0">Safely extract obsolete, heavy, and modern archive formats</text>
+      <!-- archive file card -->
+      <g transform="translate(36,92)">
+        <rect x="0" y="0" width="156" height="196" rx="14" fill="#0e1612" stroke="#3b5a49"/>
+        <path d="M42 24h44l16 18v88a10 10 0 0 1-10 10H42a10 10 0 0 1-10-10V34a10 10 0 0 1 10-10z" fill="#173125" stroke="#ff8a52" stroke-width="3"/>
+        <path d="M86 24v18h16" fill="none" stroke="#ff8a52" stroke-width="3"/>
+        <text x="78" y="114" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="24" font-weight="700" fill="#ff9a63">.kgb</text>
+        <text x="78" y="154" text-anchor="middle" font-size="12.5" font-weight="700" fill="#eef7f1">KGB Legacy Archive</text>
+        <text x="78" y="170" text-anchor="middle" font-size="9.5" fill="#91a39a">Compressed Archive Format</text>
+      </g>
+      <!-- arrow -->
+      <path d="M212 186h44" stroke="#4ae08f" stroke-width="3" stroke-linecap="round"/>
+      <path d="m248 178 10 8-10 8" fill="none" stroke="#4ae08f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- app window -->
+      <g transform="translate(276,70)">
+        <rect width="292" height="232" rx="14" fill="#0c1410" stroke="#345244"/>
+        <rect width="292" height="28" rx="14" fill="#17231d"/>
+        <rect x="0" y="16" width="292" height="12" fill="#17231d"/>
+        <circle cx="18" cy="14" r="4" fill="#ff7a59"/><circle cx="32" cy="14" r="4" fill="#ffd166"/><circle cx="46" cy="14" r="4" fill="#57e08f"/>
+        <text x="62" y="18" font-size="9.5" fill="#b5c6bc">KGB Archive Extractor</text>
+        <text x="20" y="62" font-size="17.5" font-weight="700" fill="#f2faf5">KGB opens it safely</text>
+        <text x="20" y="80" font-size="9.5" fill="#a2b5aa">Decodes legacy, rare, and heavily compressed archives</text>
+        <!-- tags -->
+        <g font-family="ui-monospace, Menlo, monospace" font-size="8.5" font-weight="700" fill="#9fe7bf">
+          <rect x="20" y="92" width="38" height="18" rx="5" fill="#14251c" stroke="#315443"/><text x="29" y="104">.KGB</text>
+          <rect x="62" y="92" width="38" height="18" rx="5" fill="#14251c" stroke="#315443"/><text x="72" y="104">.RAR</text>
+          <rect x="104" y="92" width="38" height="18" rx="5" fill="#14251c" stroke="#315443"/><text x="114" y="104">.ZIP</text>
+          <rect x="146" y="92" width="34" height="18" rx="5" fill="#14251c" stroke="#315443"/><text x="156" y="104">.7Z</text>
+          <rect x="184" y="92" width="38" height="18" rx="5" fill="#14251c" stroke="#315443"/><text x="193" y="104">.ZST</text>
+          <rect x="226" y="92" width="56" height="18" rx="5" fill="#14251c" stroke="#315443"/><text x="234" y="104">.BROTLI</text>
+          <rect x="20" y="114" width="38" height="18" rx="5" fill="#14251c" stroke="#315443"/><text x="30" y="126">.TAR</text>
+        </g>
+        <g font-size="10" fill="#d7e7de">
+          <text x="20" y="152">✓ 100% Safe &amp; Sandboxed Extraction</text>
+          <text x="20" y="170">✓ High-Speed Decompression</text>
+          <text x="20" y="188">✓ Independent DMG Extractor</text>
+        </g>
+        <rect x="20" y="202" width="104" height="22" rx="11" fill="url(#ggreen)"/>
+        <text x="72" y="217" text-anchor="middle" font-size="10" font-weight="700" fill="#06150d">Open Archive</text>
+      </g>
     </g>
-    <text x="690" y="350" font-size="12" fill="#fffce19a">WinRAR-style levels: Store, Fastest, Fast, Normal, Good, Best</text>
-  </g>
-  <!-- panel 3 -->
-  <g font-family="Inter, ui-sans-serif, system-ui" fill="#fffce1">
-    <rect x="72" y="470" width="260" height="214" rx="16" fill="#171a17" stroke="#fffce1" stroke-opacity="0.3"/>
-    <rect x="72" y="470" width="92" height="214" rx="16" fill="#1f2b20"/>
-    <circle cx="118" cy="520" r="24" fill="#0ae448" opacity="0.85"/>
-    <path d="M104 520l10 10 20-22" fill="none" stroke="#0e100f" stroke-width="5" stroke-linecap="round"/>
-    <text x="96" y="592" font-size="12" fill="#fffce1a8">your side</text><text x="96" y="610" font-size="12" fill="#fffce1a8">image</text>
-    <text x="184" y="512" font-size="17" font-weight="700">Welcome</text>
-    <text x="184" y="536" font-size="12" fill="#fffce1a8">title + body,</text>
-    <text x="184" y="554" font-size="12" fill="#fffce1a8">terms page with</text>
-    <text x="184" y="572" font-size="12" fill="#fffce1a8">accept checkbox</text>
-    <rect x="184" y="592" width="118" height="28" rx="14" fill="#0ae448"/>
-    <text x="198" y="611" font-size="12" font-weight="700" fill="#0e100f">Install</text>
-    <g font-size="14">
-      <text x="370" y="500" font-weight="700">Before signing</text>
-      <text x="370" y="528" fill="#fffce1c0">✓ VirusTotal cloud scan</text>
-      <text x="370" y="552" fill="#fffce1c0">✓ manifest SHA-256 pinned</text>
-      <text x="370" y="576" fill="#fffce1c0">✓ signed by Krat Archiver</text>
-      <text x="370" y="600" fill="#fffce1c0">✓ custom welcome, terms, sidebar</text>
-      <rect x="370" y="620" width="198" height="32" rx="16" fill="none" stroke="#abff84"/>
-      <text x="390" y="641" font-size="13" fill="#abff84">KRATINST · verified Ed25519</text>
+    <!-- PANEL 02 -->
+    <g transform="translate(650,30)">
+      <rect width="598" height="334" rx="18" fill="url(#gcard)" stroke="#26362d"/>
+      <text x="22" y="36" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="700" fill="#63e39d" letter-spacing="2">02  |  PACK &amp; COMPRESS / SPEED TEST</text>
+      <text x="22" y="57" font-size="11.5" fill="#a9b8b0">Compression ratio vs. processing speed comparison (100 MB test file)</text>
+      <text x="22" y="85" font-size="11" fill="#cfe0d6">Fastest (Larger Size) → Slower (Smallest Size)</text>
+      <!-- tier rows -->
+      <g font-size="10.5">
+        <!-- row 1 -->
+        <rect x="22" y="98" width="554" height="42" rx="10" fill="#12251b" stroke="#2d7a55"/>
+        <text x="36" y="115" font-weight="700" fill="#f2faf5">Fastest: ZIP (Deflate)</text>
+        <text x="422" y="115" text-anchor="end" font-weight="700" fill="#eef7f1">72.4 MB</text>
+        <text x="470" y="115" text-anchor="end" font-size="9.5" fill="#b7c8be">1.2s</text>
+        <rect x="486" y="105" width="80" height="14" rx="7" fill="#185238" stroke="#3b9d6f"/><text x="526" y="115" text-anchor="middle" font-size="8" fill="#8ff0b8">Lightning Fast</text>
+        <rect x="36" y="126" width="290" height="5" rx="2.5" fill="#1d3127"/><rect x="36" y="126" width="209" height="5" rx="2.5" fill="url(#ggreen)"/>
+        <text x="562" y="131" text-anchor="end" font-size="8" fill="#88a698">72%</text>
+        <!-- row 2 -->
+        <rect x="22" y="148" width="554" height="42" rx="10" fill="#12251b" stroke="#2d7a55"/>
+        <text x="36" y="165" font-weight="700" fill="#f2faf5">Balanced: 7Z (LZMA2)</text>
+        <text x="422" y="165" text-anchor="end" font-weight="700" fill="#eef7f1">41.2 MB</text>
+        <text x="470" y="165" text-anchor="end" font-size="9.5" fill="#b7c8be">4.5s</text>
+        <rect x="486" y="155" width="80" height="14" rx="7" fill="#1e6a47" stroke="#4bd88d"/><text x="526" y="165" text-anchor="middle" font-size="8" fill="#0b1a12" font-weight="700">Recommended</text>
+        <rect x="36" y="176" width="290" height="5" rx="2.5" fill="#1d3127"/><rect x="36" y="176" width="119" height="5" rx="2.5" fill="url(#ggreen)"/>
+        <text x="562" y="181" text-anchor="end" font-size="8" fill="#88a698">41%</text>
+        <!-- row 3 -->
+        <rect x="22" y="198" width="554" height="42" rx="10" fill="#0f1b15" stroke="#273c31"/>
+        <text x="36" y="215" font-weight="700" fill="#f2faf5">Small: 7Z Ultra</text>
+        <text x="422" y="215" text-anchor="end" font-weight="700" fill="#eef7f1">18.0 MB</text>
+        <text x="470" y="215" text-anchor="end" font-size="9.5" fill="#b7c8be">14.2s</text>
+        <rect x="486" y="205" width="80" height="14" rx="7" fill="#16382a" stroke="#356a50"/><text x="526" y="215" text-anchor="middle" font-size="8" fill="#b7d6c5">High Ratio</text>
+        <rect x="36" y="226" width="290" height="5" rx="2.5" fill="#1d3127"/><rect x="36" y="226" width="52" height="5" rx="2.5" fill="url(#ggreen)"/>
+        <text x="562" y="231" text-anchor="end" font-size="8" fill="#88a698">18%</text>
+        <!-- row 4 -->
+        <rect x="22" y="248" width="554" height="42" rx="10" fill="#0f1b15" stroke="#273c31"/>
+        <text x="36" y="265" font-weight="700" fill="#f2faf5">Smallest: KGB / KGB2</text>
+        <text x="422" y="265" text-anchor="end" font-weight="700" fill="#eef7f1">11.8 MB</text>
+        <text x="470" y="265" text-anchor="end" font-size="9.5" fill="#b7c8be">48.0s</text>
+        <rect x="486" y="255" width="80" height="14" rx="7" fill="#16382a" stroke="#356a50"/><text x="526" y="265" text-anchor="middle" font-size="8" fill="#b7d6c5">Max Compression</text>
+        <rect x="36" y="276" width="290" height="5" rx="2.5" fill="#1d3127"/><rect x="36" y="276" width="35" height="5" rx="2.5" fill="url(#ggreen)"/>
+        <text x="562" y="281" text-anchor="end" font-size="8" fill="#88a698">12%</text>
+      </g>
+      <text x="22" y="315" font-size="9.5" fill="#8fa99b">Supported Algorithms: LZMA, Deflate, Bzip2, Zstandard, KGB2, Brotli</text>
+    </g>
+    <!-- PANEL 03 -->
+    <g transform="translate(32,386)">
+      <rect width="598" height="344" rx="18" fill="url(#gcard)" stroke="#26362d"/>
+      <text x="22" y="36" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="700" fill="#63e39d" letter-spacing="2">03  |  CUSTOMIZE &amp; SIGN YOUR INSTALLER</text>
+      <text x="22" y="57" font-size="11.5" fill="#a9b0a8">Design custom wizard interfaces and sign executables</text>
+      <!-- welcome card -->
+      <g transform="translate(22,78)">
+        <rect width="264" height="230" rx="14" fill="#0e1712" stroke="#2c4638"/>
+        <rect x="0" y="0" width="70" height="230" rx="14" fill="url(#gside)"/>
+        <path d="m22 108 12 12 20-24" fill="none" stroke="#d9ffe9" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="92" y="50" font-size="15" font-weight="700" fill="#f2faf5">Welcome to Setup</text>
+        <text x="92" y="74" font-size="10" fill="#b5c8bc">User-friendly</text>
+        <text x="92" y="89" font-size="10" fill="#b5c8bc">landing page with</text>
+        <text x="92" y="104" font-size="10" fill="#b5c8bc">custom branding</text>
+        <rect x="92" y="126" width="126" height="24" rx="12" fill="url(#ggreen)"/>
+        <text x="155" y="142" text-anchor="middle" font-size="9" font-weight="700" fill="#06150d">Customize Theme</text>
+        <text x="92" y="180" font-size="9" fill="#8fa99b">Light &amp; Dark Theme support</text>
+      </g>
+      <!-- signing card -->
+      <g transform="translate(304,78)">
+        <rect width="272" height="230" rx="14" fill="#0e1712" stroke="#2c4638"/>
+        <text x="20" y="36" font-size="15" font-weight="700" fill="#f2faf5">Native Code Signing</text>
+        <g font-size="10" fill="#d4e5da">
+          <text x="20" y="62">✓ SmartScreen Cloud Trust Approved</text>
+          <text x="20" y="86">✓ Digital Signature with Timestamp</text>
+          <text x="20" y="110">✓ Code Signing Certificate (.pfx / .cer)</text>
+          <text x="20" y="134">✓ Custom Metadata (Author, Version)</text>
+        </g>
+        <rect x="20" y="176" width="206" height="26" rx="13" fill="#123326" stroke="#38a26e"/>
+        <text x="123" y="193" text-anchor="middle" font-size="9.5" font-weight="700" fill="#9ff2bf">CERTIFIED · SECURE SIGNING</text>
+        <circle cx="236" cy="190" r="12" fill="none" stroke="#5df2a0" stroke-width="2"/><path d="m230 190 4 4 7-8" fill="none" stroke="#5df2a0" stroke-width="2" stroke-linecap="round"/>
+      </g>
+    </g>
+    <!-- PANEL 04 -->
+    <g transform="translate(650,386)">
+      <rect width="598" height="344" rx="18" fill="url(#gcard)" stroke="#26362d"/>
+      <text x="22" y="36" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="700" fill="#63e39d" letter-spacing="2">04  |  MINIMAL INSTALLER WIZARD</text>
+      <text x="22" y="57" font-size="11.5" fill="#a9b0a8">Lightweight, distraction-free installation wizard for end users</text>
+      <g transform="translate(34,76)">
+        <rect width="530" height="240" rx="16" fill="#0c1410" stroke="#345244"/>
+        <!-- sidebar -->
+        <rect x="0" y="0" width="152" height="240" rx="16" fill="url(#gside)"/>
+        <rect x="136" y="0" width="16" height="240" fill="#143c29"/>
+        <circle cx="76" cy="96" r="36" fill="#1b6c49" stroke="#8ff0b8" stroke-width="4"/>
+        <path d="m58 97 13 13 24-28" fill="none" stroke="#e7fff0" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="42" y="150" width="68" height="26" rx="13" fill="#1f6e4b" stroke="#51b889"/>
+        <text x="76" y="167" text-anchor="middle" font-size="10" font-weight="700" fill="#c9f7dc">Verified</text>
+        <!-- content -->
+        <text x="184" y="64" font-size="23" font-weight="700" fill="#f4fbf7">Install Demo App</text>
+        <text x="184" y="86" font-size="11" fill="#a9beb2">Setup will install Demo App on your computer</text>
+        <rect x="184" y="106" width="312" height="38" rx="9" fill="#0e1712" stroke="#2c4638"/>
+        <rect x="198" y="118" width="14" height="14" rx="3" fill="#55e391"/><path d="m201 125 3 3 5-6" fill="none" stroke="#062015" stroke-width="2" stroke-linecap="round"/>
+        <text x="220" y="129" font-size="11.5" fill="#e7f3ec">I accept the Terms and Conditions</text>
+        <rect x="184" y="166" width="146" height="34" rx="17" fill="url(#ggreen)"/>
+        <text x="257" y="188" text-anchor="middle" font-size="12" font-weight="700" fill="#06150d">Install Now</text>
+        <text x="348" y="188" font-size="11" fill="#c5d8cc">v2.4.0 · 12.5 MB</text>
+        <text x="184" y="224" font-size="10" fill="#8fa99b">🔒 Signed by Certified Developer</text>
+      </g>
     </g>
   </g>
-  <!-- panel 4 -->
-  <g font-family="Inter, ui-sans-serif, system-ui" fill="#fffce1">
-    <rect x="686" y="468" width="526" height="216" rx="16" fill="#171a17" stroke="#fffce1" stroke-opacity="0.35"/>
-    <rect x="704" y="490" width="146" height="172" rx="12" fill="#1f2b20"/>
-    <circle cx="777" cy="550" r="34" fill="none" stroke="#abff84" stroke-width="5"/>
-    <path d="M758 552l14 14 26-30" fill="none" stroke="#abff84" stroke-width="6" stroke-linecap="round"/>
-    <text x="744" y="620" font-size="13" fill="#fffce1b8">Signed</text><text x="744" y="638" font-size="13" fill="#fffce1b8">by Krat</text>
-    <text x="878" y="510" font-size="21" font-weight="700">Install Demo App</text>
-    <text x="878" y="536" font-size="13" fill="#fffce1a8">Welcome → Terms → Destination → Done</text>
-    <rect x="878" y="558" width="306" height="38" rx="10" fill="#0e100f" stroke="#fffce1" stroke-opacity="0.25"/>
-    <rect x="890" y="570" width="14" height="14" rx="3" fill="#abff84"/><text x="914" y="582" font-size="13">I accept the Terms and Conditions</text>
-    <rect x="878" y="612" width="132" height="34" rx="17" fill="#0ae448"/>
-    <text x="900" y="634" font-size="13" font-weight="700" fill="#0e100f">Install</text>
-    <text x="1030" y="634" font-size="12" fill="#fffce1a8">one click · no prompts</text>
-  </g>
-  <!-- footer -->
-  <text x="640" y="744" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#fffce166">KRAT · clean-room archiver + signed installer builder · minimalist use-case comic</text>
 </svg>

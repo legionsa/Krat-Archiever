@@ -58,8 +58,13 @@ fn build_inspect_install_roundtrip_and_signature_trust() {
     let dir = temp("roundtrip");
     let signer = SigningIdentity::generate().unwrap();
     let request = base_request(&dir);
-    let report = build_installer(&request, &signer, &ProgressSink::none(), &CancelToken::new())
-        .unwrap();
+    let report = build_installer(
+        &request,
+        &signer,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap();
     assert_eq!(report.payload_file_count, 2);
     assert!(report.verification.verified && report.verification.trusted);
     assert!(report.package_size > report.payload_size);
@@ -114,7 +119,10 @@ fn build_inspect_install_roundtrip_and_signature_trust() {
     let bad_path = dir.join("tampered.kratinst");
     fs::write(&bad_path, &tampered).unwrap();
     let err = inspect_package(&bad_path, None).unwrap_err();
-    assert!(matches!(err, InstallerError::BadSignature(_)), "got {err:?}");
+    assert!(
+        matches!(err, InstallerError::BadSignature(_)),
+        "got {err:?}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -124,14 +132,24 @@ fn build_rejects_unsafe_or_invalid_inputs() {
     let signer = SigningIdentity::generate().unwrap();
     let mut request = base_request(&dir);
     request.output = request.sources[0].join("inside.kratinst");
-    let err = build_installer(&request, &signer, &ProgressSink::none(), &CancelToken::new())
-        .unwrap_err();
+    let err = build_installer(
+        &request,
+        &signer,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap_err();
     assert!(matches!(err, InstallerError::InvalidInput(_)));
 
     let mut request = base_request(&dir);
     request.install_dir_name = "../escape".into();
-    let err = build_installer(&request, &signer, &ProgressSink::none(), &CancelToken::new())
-        .unwrap_err();
+    let err = build_installer(
+        &request,
+        &signer,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap_err();
     assert!(matches!(err, InstallerError::InvalidInput(_)));
 
     let mut request = base_request(&dir);
@@ -139,8 +157,13 @@ fn build_rejects_unsafe_or_invalid_inputs() {
         mime: Some("image/png".into()),
         bytes: b"<svg onload=alert(1)>".to_vec(),
     });
-    let err = build_installer(&request, &signer, &ProgressSink::none(), &CancelToken::new())
-        .unwrap_err();
+    let err = build_installer(
+        &request,
+        &signer,
+        &ProgressSink::none(),
+        &CancelToken::new(),
+    )
+    .unwrap_err();
     assert!(matches!(err, InstallerError::InvalidInput(_)));
 
     let _ = fs::remove_dir_all(&dir);

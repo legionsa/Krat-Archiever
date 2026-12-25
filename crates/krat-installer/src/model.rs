@@ -83,10 +83,14 @@ impl InstallerTier {
     pub fn tagline(self) -> &'static str {
         match self {
             Self::Fastest => "ZIP · Deflate level 1. Packs in seconds and installs instantly.",
-            Self::Quick => "ZIP · Deflate level 9. A little slower to pack, smaller download, instant install.",
+            Self::Quick => {
+                "ZIP · Deflate level 9. A little slower to pack, smaller download, instant install."
+            }
             Self::Balanced => "7z · LZMA2 level 3. Good download size with fast, solid installs.",
             Self::Small => "7z · LZMA2 level 9. Smaller still; packing takes noticeably longer.",
-            Self::Smallest => "ZPAQ · context mixing. Smallest download, slowest to pack and install.",
+            Self::Smallest => {
+                "ZPAQ · context mixing. Smallest download, slowest to pack and install."
+            }
         }
     }
 
@@ -257,7 +261,12 @@ impl InstallerManifest {
             )));
         }
         validate_text("product name", &self.product_name, LIMIT_PRODUCT, true)?;
-        validate_text("product version", &self.product_version, LIMIT_VERSION, true)?;
+        validate_text(
+            "product version",
+            &self.product_version,
+            LIMIT_VERSION,
+            true,
+        )?;
         validate_text("publisher", &self.publisher, LIMIT_PUBLISHER, false)?;
         validate_text(
             "default install folder",
@@ -366,7 +375,10 @@ pub fn validate_plain_component(value: &str) -> Result<(), InstallerError> {
 }
 
 pub fn is_hex_sha256(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 pub fn now_unix() -> u64 {
@@ -402,9 +414,8 @@ pub fn validate_side_image_bytes(
             MAX_SIDE_IMAGE_BYTES
         )));
     }
-    let detected = detect_image_mime(bytes).ok_or_else(|| {
-        InstallerError::input("side image must be a PNG, JPEG or WebP image")
-    })?;
+    let detected = detect_image_mime(bytes)
+        .ok_or_else(|| InstallerError::input("side image must be a PNG, JPEG or WebP image"))?;
     if let Some(mime) = declared_mime.filter(|m| !m.trim().is_empty()) {
         if mime.trim().to_ascii_lowercase() != detected {
             return Err(InstallerError::input(format!(
@@ -430,7 +441,10 @@ pub fn make_side_image_meta(
 }
 
 pub fn decode_side_image(image: &SideImageMeta) -> Result<Vec<u8>, InstallerError> {
-    if !matches!(image.mime.as_str(), "image/png" | "image/jpeg" | "image/webp") {
+    if !matches!(
+        image.mime.as_str(),
+        "image/png" | "image/jpeg" | "image/webp"
+    ) {
         return Err(InstallerError::input(format!(
             "unsupported side image type '{}'",
             image.mime

@@ -61,6 +61,14 @@ checkbox that records that warning in the manifest/report.
 For local QA `KRAT_VIRUSTOTAL_BASE_URL` can point at an `http://localhost` mock;
 production requires HTTPS.
 
+## Standalone export (`.dmg` / `.exe`)
+
+The builder result panel can export a standalone installer on the host OS:
+
+- **macOS `.dmg`:** stages a copy of the running `Krat.app`, the `.kratinst` payload as `payload.kratinst`, and a launcher app `Install <Product>.app` whose script runs `Krat.app/Contents/MacOS/krat-gui --installer payload.kratinst`. Creates the DMG with `diskutil image create`. Signs the launcher (and Krat.app/DMG) with `CODESIGN_IDENTITY` when set, otherwise ad-hoc signs the launcher and warns. Notarization is not performed by the builder.
+- **Windows `.exe`:** generates an NSIS script that installs `krat-gui.exe` + `payload.kratinst` and launches `--installer`; requires `makensis` on PATH. If `WINDOWS_CERT_PFX` and `WINDOWS_CERT_PASSWORD` are set, signs with `signtool` (SHA-256, DigiCert timestamp); otherwise warns that the `.exe` is unsigned. If `makensis` is missing, the generated `.nsi` is saved next to the output path.
+- **Linux:** standalone export is not implemented; use the `.kratinst` package with Krat installed.
+
 ## Constructor / runtime safeguards
 
 - Output cannot be inside a selected source directory.

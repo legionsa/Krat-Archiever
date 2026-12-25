@@ -1,12 +1,12 @@
 cask "krat" do
-  version "0.2.1"
+  version "0.2.0"
   sha256 "1d705b011af647fd7d345ce4687764b824267c15d169f62a02c9b5a5dc3fcccb"
 
-  url "https://github.com/krat-archiver/krat/releases/download/v#{version}/Krat_#{version}_universal.dmg",
-      verified: "github.com/krat-archiver/krat/"
+  url "https://github.com/legionsa/Krat-Archiever/releases/download/v#{version}/Krat_#{version}_universal.dmg",
+      verified: "github.com/legionsa/Krat-Archiever/"
   name "Krat"
   desc "Memory-safe Rust successor to KGB Archiver (.zip, .7z, .rar, .kgb, .zpaq)"
-  homepage "https://github.com/krat-archiver/krat"
+  homepage "https://github.com/legionsa/Krat-Archiever"
 
   app "Krat.app"
 

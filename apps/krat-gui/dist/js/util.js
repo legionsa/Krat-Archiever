@@ -45,7 +45,7 @@ export const PRESETS = {
     format: "rar",
     ext: "rar",
     defaultLevel: 3,
-    tagline: "RAR · uses installed WinRAR/RAR tool · no passwords",
+    tagline: "RAR · uses installed WinRAR/RAR CLI · RAR5 -hp encryption",
     speed: "Depends on external RAR tool",
   },
 };
@@ -95,11 +95,11 @@ export const CRYPTO_HINTS = {
   "7z": "Password: AES-256 encrypts file data and the archive headers.",
   kgb: "Password: XChaCha20-Poly1305 payload keyed by Argon2id (19 MiB, 2 passes). Header metadata stays readable, and CRCs are checked after decryption.",
   zpaq: "Password: libzpaq native -key encryption. Archive headers are encrypted too.",
-  rar: "Password: not supported when creating RAR through the external WinRAR/RAR tool. Use ZIP, 7z, KGB or ZPAQ for encrypted archives.",
+  rar: "Password: RAR5 header encryption (-hp) through the external rar tool. The password is passed to that tool; use a strong unique password.",
 };
 
 export const state = {
-  caps: { version: "0.2.1", zpaq: false, rarCreator: false, platform: "", arch: "", homeDir: "" },
+  caps: { version: "0.3.0", zpaq: false, rarCreator: false, platform: "", arch: "", homeDir: "" },
   prefs: { ...DEFAULT_PREFERENCES },
   recentArchives: [],
   lastFolder: null,
@@ -229,9 +229,9 @@ export const state = {
     installDirName: "",
     tier: "fastest",
     welcomeTitle: "Welcome",
-    welcomeBody: "...",
+    welcomeBody: "Thank you for choosing this application. Click Next to continue.",
     termsTitle: "Terms and Conditions",
-    termsBody: "...",
+    termsBody: "Please review and accept these terms before installing.",
     termsCheckboxLabel: "I accept the Terms and Conditions",
     requireAccept: true,
     sideImage: null,

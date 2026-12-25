@@ -157,14 +157,14 @@ export const actions = {
     const input = $("#pref-dest");
     if (input) input.value = "";
   },
-  "prefs-reset": () => {
+  "prefs-reset": async () => {
     const host = $("#drawer-body");
     const preset = PRESETS[DEFAULT_PREFERENCES.defaultPreset] ? DEFAULT_PREFERENCES.defaultPreset : "balanced";
-    const previous = state.prefs;
     state.prefs = normalizePreferences({ ...DEFAULT_PREFERENCES, defaultPreset: preset });
     if (host) host.innerHTML = formHtml();
-    state.prefs = previous;
     refreshFinderStatus();
+    await app.saveUiState(true);
+    showToast("Preferences reset to defaults.");
   },
   "prefs-save": async () => {
     const next = collectForm();

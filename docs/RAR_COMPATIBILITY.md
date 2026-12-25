@@ -1,6 +1,6 @@
 # RAR decoding without RARLAB code
 
-Krat extracts RAR archives with [`rarchive`](https://crates.io/crates/rarchive) v0.1.2, a pure-Rust MIT-licensed archive reader. No C or C++ RAR code is linked, no `unrar`/`unrar_sys` wrapper is used, and RARLAB's UnRAR license (and the UnRAR restriction on building a RAR encoder) does not apply to Krat. Krat intentionally does not create `.rar` archives.
+Krat extracts RAR archives with [`rarchive`](https://crates.io/crates/rarchive) v0.1.2, a pure-Rust MIT-licensed archive reader. No C or C++ RAR code is linked, no `unrar`/`unrar_sys` wrapper is used, and RARLAB's UnRAR license (and the UnRAR restriction on building a RAR encoder) does not apply to reading. Krat does not include a native RAR encoder; when a licensed WinRAR/RAR CLI is installed (`rar` on PATH or `KRAT_RAR_BIN`), Krat can create `.rar` archives through that external tool (`-ma5`, `-m0`–`-m5`, optional `-hp` header-encrypted password). Passwords are passed as argv to that tool and may be visible in its process list.
 
 ## Supported RAR features
 
@@ -8,8 +8,10 @@ Krat extracts RAR archives with [`rarchive`](https://crates.io/crates/rarchive) 
 | :--- | :--- |
 | RAR 1.5–4.x | Store and RAR methods 1–5 (LZ, PPMd, audio, standard RarVM filters, unpack versions 15/20/26/29/36), solid archives, volume sets, AES-128, stored links |
 | RAR 5 / 7 | Store and compressed members (LZ/PPMd), solid streams, DELTA / E8 / E8E9 / ARM filters, AES-256 including encrypted headers, BLAKE2sp checksums, volume sets |
-| Krat adapter | List, test, extract to staged files with CRC checks, bomb limits, Zip-Slip path checks, conflict policies (overwrite/skip/rename), non-solid Quick Look preview, safe relative symlink extraction with `--allow-symlinks`, password prompts and `WrongPassword`/`PasswordRequired` mapping |
-| Not supported | RAR 1.3/1.4, RAR 1.5/2.0 encryption, custom RarVM programs, PKWARE strong encryption, RAR 7 dictionaries over 4 GB |
+| Krat adapter | List, test, extract to staged files with CRC checks, bomb limits, Zip-Slip path checks, conflict policies (overwrite/skip/rename), bounded Quick Look preview including solid archives, safe relative symlink extraction with `--allow-symlinks`, password prompts and `WrongPassword`/`PasswordRequired` mapping |
+| External creation | Optional external `rar` CLI backend (`-ma5`, levels m0–m5, `-hp` passwords, absolute source args, temp-archive atomic replace, cancellation/cleanup); no native encoder bundled |
+| External fallback | When `rarchive` refuses RAR 1.3/1.4, custom RarVM programs, PKWARE strong encryption or RAR 7 dictionaries over 4 GB, Krat uses an installed licensed `rar` CLI (`rar lb` for names, `rar t` for test, `rar x` into a private `0700` temp dir followed by sanitized/conflict/bomb-guarded moves; `-p` passwords). Listing sizes are unknown (0) in fallback mode. Without the tool these archives are refused with the member/reason. |
+| Not supported natively | RAR 1.3/1.4, RAR 1.5/2.0 encryption, custom RarVM programs, PKWARE strong encryption, RAR 7 dictionaries over 4 GB (all require the external RAR CLI fallback) |
 
 When an archive contains a member outside the supported set, `Archive::unsupported()` names that member and the reason before decoding; Krat lists the other members, marks the unsupported entry and returns a clear error if it is selected for extraction.
 

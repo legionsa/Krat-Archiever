@@ -29,7 +29,7 @@ pub use split::{
 pub use update::{update_archive, UpdateOptions};
 pub use zip::ZipReader;
 #[cfg(feature = "zpaq")]
-pub use zpaq::ZpaqArchive;
+pub use zpaq::{zpaq_helper_run, ZpaqArchive};
 
 pub fn zpaq_supported() -> bool {
     cfg!(feature = "zpaq")

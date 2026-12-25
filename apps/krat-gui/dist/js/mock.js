@@ -506,7 +506,7 @@ function mockUpdateAsset(version) {
 function mockCheckForUpdates() {
   const params = new URLSearchParams(window.location.search);
   const simulate = params.get("update") === "1" || params.get("update") === "true";
-  const currentVersion = "0.2.1";
+  const currentVersion = "0.3.0";
   const latestVersion = simulate ? "0.3.0" : currentVersion;
   return {
     currentVersion,
@@ -885,9 +885,9 @@ async function mockInstallerBuild(jobId, request) {
     totalBytes += size.total;
     files += size.files;
   }
-  if (!totalBytes) {
-    totalBytes = 486000000;
-    files = 96;
+  if (!totalBytes && sources.length) {
+    totalBytes = sources.length * 65536;
+    files = sources.length;
   }
   const tier = request.tier || "balanced";
   const spec = TIER_SPECS.find((item) => item.id === tier) || TIER_SPECS[2];
@@ -1106,20 +1106,22 @@ async function mockInstallerInstall(jobId, path, destination, acceptTerms) {
     elapsed_secs: 1.05,
     message: null,
   });
+  const openInfo = mockInstallerOpen(path);
+  const installedManifest = (openInfo && openInfo.package && openInfo.package.manifest) || {};
   return {
-    product_name: "Demo App",
-    product_version: "1.0.0",
-    publisher: "Krat Demo",
+    productName: installedManifest.productName || "Demo App",
+    productVersion: installedManifest.productVersion || "1.0.0",
+    publisher: installedManifest.publisher || "Krat Demo",
     destination,
-    files_extracted: files,
-    dirs_created: 4,
-    bytes_written: bytesTotal,
-    entries_skipped: 0,
-    payload_sha256: "c".repeat(64),
+    filesExtracted: files,
+    dirsCreated: 4,
+    bytesWritten: bytesTotal,
+    entriesSkipped: 0,
+    payloadSha256: "c".repeat(64),
     signer: "Krat Archiver",
-    key_id: "krat-archiver-01",
+    keyId: "krat-archiver-01",
     trusted: true,
-    receipt_path: `${destination}/.krat-receipt.json`,
+    receiptPath: `${destination}/.krat-installer-receipt.json`,
     warnings: [],
   };
 }
@@ -1127,7 +1129,7 @@ async function mockInstallerInstall(jobId, path, destination, acceptTerms) {
 export async function mockInvoke(cmd, args = {}) {
   if (cmd === "get_capabilities") {
     const platform = new URLSearchParams(window.location.search).get("platform") || "web-preview";
-    return { version: "0.2.1", zpaq: true, rarCreator: true, platform, arch: "demo", homeDir: "/Users/you" };
+    return { version: "0.3.0", zpaq: true, rarCreator: true, platform, arch: "demo", homeDir: "/Users/you" };
   }
   if (cmd === "read_directory") return mockReadDirectory(args.path);
   if (cmd === "pick_files") {
@@ -1262,10 +1264,10 @@ export async function mockInvoke(cmd, args = {}) {
       files += size.files;
       dirs += size.dirs;
     }
-    if (!sources.length || totalBytes === 0) {
-      totalBytes = 486000000;
-      files = 96;
-      dirs = 14;
+    if (totalBytes === 0 && sources.length) {
+      totalBytes = sources.length * 65536;
+      files = sources.length;
+      dirs = 1;
     }
     return {
       totalBytes,
@@ -1283,5 +1285,19 @@ export async function mockInvoke(cmd, args = {}) {
   if (cmd === "installer_open_cmd") return mockInstallerOpen(args.path || "");
   if (cmd === "installer_install_cmd") return mockInstallerInstall(args.jobId, args.path || "", args.destination || "", args.acceptTerms || false);
   if (cmd === "pick_installer_cmd") return "/Users/you/Desktop/Demo.kratinst";
+  if (cmd === "installer_export_cmd") {
+    await sleep(450);
+    const output = args.outputPath || "/Users/you/Desktop/Demo_Installer.dmg";
+    const ext = String(output).toLowerCase().endsWith(".exe") ? "exe" : "dmg";
+    return {
+      output,
+      format: ext,
+      size: 30 * 1024 * 1024,
+      signed: false,
+      signer: "ad-hoc",
+      bundledRuntime: true,
+      warnings: ["Preview: standalone export simulated; configure OS signing credentials for a signed artifact."],
+    };
+  }
   throw new Error(`Unknown command: ${cmd}`);
 }

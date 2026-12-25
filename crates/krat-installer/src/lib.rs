@@ -15,9 +15,9 @@ pub use build::{
 };
 pub use error::InstallerError;
 pub use model::{
-    decode_side_image, detect_image_mime, make_side_image_meta, sha256_file, validate_side_image_bytes,
-    InstallerManifest, InstallerTier, ScanSummary, SideImageMeta, SigningInfo, TermsPage,
-    WelcomePage, PACKAGE_EXTENSION,
+    decode_side_image, detect_image_mime, make_side_image_meta, sha256_file,
+    validate_side_image_bytes, InstallerManifest, InstallerTier, ScanSummary, SideImageMeta,
+    SigningInfo, TermsPage, WelcomePage, PACKAGE_EXTENSION,
 };
 pub use package::{
     default_install_destination, inspect_package, install_package, InstallReport, PackageInfo,

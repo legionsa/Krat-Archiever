@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -30,10 +30,12 @@ fn map_rar_err(err: rarchive::Error) -> KratError {
         rarchive::Error::NotArchive => {
             KratError::UnsupportedFormat("file is not a RAR archive".into())
         }
-        rarchive::Error::OldFormat => {
-            KratError::UnsupportedFeature("RAR 1.3 / 1.4 archives are not supported".into())
-        }
-        rarchive::Error::Unsupported(what) => KratError::UnsupportedFeature(format!("RAR: {what}")),
+        rarchive::Error::OldFormat => KratError::UnsupportedFeature(
+            "RAR 1.3 / 1.4 archives need the external WinRAR/RAR CLI (rarchive cannot decode them; install rar or set KRAT_RAR_BIN)".into(),
+        ),
+        rarchive::Error::Unsupported(what) => KratError::UnsupportedFeature(format!(
+            "RAR: {what} (install WinRAR/RAR CLI or set KRAT_RAR_BIN for external fallback extraction)"
+        )),
         rarchive::Error::Corrupt(what) => KratError::InvalidArchive(format!("RAR: {what}")),
         rarchive::Error::NeedPassword => KratError::PasswordRequired,
         rarchive::Error::BadPassword => KratError::WrongPassword,
@@ -51,18 +53,348 @@ fn method_label(method: u16) -> String {
     }
 }
 
+enum RarBackend {
+    Native,
+    External { tool: PathBuf },
+}
+
+struct ExternalTempDir {
+    path: PathBuf,
+}
+
+impl Drop for ExternalTempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+struct TempFileGuard {
+    paths: Vec<PathBuf>,
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+fn unique_external_temp_dir(prefix: &str) -> Result<ExternalTempDir> {
+    let parent = std::env::temp_dir();
+    fs::create_dir_all(&parent)?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for attempt in 0..64u64 {
+        let path = parent.join(format!("{prefix}-{}-{stamp}-{attempt}", std::process::id()));
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&path) {
+            Ok(()) => return Ok(ExternalTempDir { path }),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Err(KratError::Io(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate a temporary RAR extraction folder",
+    )))
+}
+
+fn unique_capture_file(prefix: &str) -> Result<(PathBuf, fs::File)> {
+    let parent = std::env::temp_dir();
+    fs::create_dir_all(&parent)?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for attempt in 0..64u64 {
+        let path = parent.join(format!("{prefix}-{}-{stamp}-{attempt}", std::process::id()));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Err(KratError::Io(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate a temporary capture file",
+    )))
+}
+
+fn rar_password_switch(password: Option<&str>) -> Result<Option<String>> {
+    let Some(pwd) = password.filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if pwd.len() > 127 || pwd.chars().any(|c| c == '\0' || c.is_control()) {
+        return Err(KratError::Other(
+            "RAR password must be at most 127 characters without control characters".into(),
+        ));
+    }
+    Ok(Some(format!("-p{pwd}")))
+}
+
+fn first_external_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(300)
+        .collect()
+}
+
+fn map_external_failure(
+    stderr: &str,
+    stdout: &str,
+    password: Option<&str>,
+    context: &str,
+) -> KratError {
+    let combined = format!("{stderr}\n{stdout}").to_ascii_lowercase();
+    if combined.contains("password") || combined.contains("encrypted") {
+        if password.is_some() {
+            return KratError::WrongPassword;
+        }
+        return KratError::PasswordRequired;
+    }
+    let detail = first_external_line(stderr);
+    let detail = if detail.is_empty() {
+        first_external_line(stdout)
+    } else {
+        detail
+    };
+    if detail.is_empty() {
+        KratError::InvalidArchive(format!(
+            "external RAR tool failed while {context} (no diagnostic output)"
+        ))
+    } else {
+        KratError::InvalidArchive(format!(
+            "external RAR tool failed while {context}: {detail}"
+        ))
+    }
+}
+
+fn run_external_rar(
+    tool: &Path,
+    args: &[String],
+    cancel: &CancelToken,
+) -> Result<(bool, String, String)> {
+    let (out_path, out_file) = unique_capture_file("krat-rar-out")?;
+    let (err_path, err_file) = unique_capture_file("krat-rar-err")?;
+    let _guard = TempFileGuard {
+        paths: vec![out_path.clone(), err_path.clone()],
+    };
+    let mut child = Command::new(tool)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out_file))
+        .stderr(Stdio::from(err_file))
+        .spawn()
+        .map_err(|err| {
+            KratError::Io(io::Error::new(
+                err.kind(),
+                format!(
+                    "could not start external RAR tool {}: {err}",
+                    tool.display()
+                ),
+            ))
+        })?;
+    let started = Instant::now();
+    let status = loop {
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(KratError::Cancelled);
+        }
+        if started.elapsed() > Duration::from_secs(600) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(KratError::Other(
+                "external RAR tool timed out after 10 minutes".into(),
+            ));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(80)),
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(err.into());
+            }
+        }
+    };
+    let read_capped = |path: &Path| -> String {
+        let bytes = fs::read(path).unwrap_or_default();
+        let end = bytes.len().min(32 * 1024);
+        String::from_utf8_lossy(&bytes[..end]).to_string()
+    };
+    Ok((
+        status.success(),
+        read_capped(&out_path),
+        read_capped(&err_path),
+    ))
+}
+
+fn normalize_external_name(name: &str) -> String {
+    name.trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn external_list_names(
+    tool: &Path,
+    archive: &Path,
+    password: Option<&str>,
+    cancel: &CancelToken,
+) -> Result<Vec<String>> {
+    let archive_abs = std::path::absolute(archive)?;
+    let mut args = vec!["lb".to_string(), "-idq".to_string()];
+    if let Some(switch) = rar_password_switch(password)? {
+        args.push(switch);
+    }
+    args.push(archive_abs.to_string_lossy().to_string());
+    let (ok, stdout, stderr) = run_external_rar(tool, &args, cancel)?;
+    if !ok {
+        return Err(map_external_failure(&stderr, &stdout, password, "listing"));
+    }
+    let mut names = Vec::new();
+    for line in stdout.lines() {
+        let name = normalize_external_name(line);
+        if name.is_empty() || name.starts_with("Archive:") || name.starts_with("Details:") {
+            continue;
+        }
+        sanitize_entry_path(&name).map_err(|err| match err {
+            KratError::UnsafePath(msg) => KratError::UnsafePath(format!("entry '{name}': {msg}")),
+            other => other,
+        })?;
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+enum ExternalKind {
+    Dir,
+    File,
+    Symlink,
+}
+
+fn walk_external_tree(
+    root: &Path,
+    current: &Path,
+    out: &mut Vec<(String, PathBuf, ExternalKind)>,
+) -> Result<()> {
+    let mut children: Vec<PathBuf> = fs::read_dir(current)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
+    children.sort();
+    for path in children {
+        let rel = path.strip_prefix(root).map_err(|_| {
+            KratError::UnsafePath(format!(
+                "unexpected path outside staging folder: {}",
+                path.display()
+            ))
+        })?;
+        let name = normalize_external_name(&rel.to_string_lossy());
+        if name.is_empty() {
+            continue;
+        }
+        sanitize_entry_path(&name).map_err(|err| match err {
+            KratError::UnsafePath(msg) => KratError::UnsafePath(format!("entry '{name}': {msg}")),
+            other => other,
+        })?;
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            out.push((name, path, ExternalKind::Symlink));
+        } else if meta.is_dir() {
+            out.push((name, path.clone(), ExternalKind::Dir));
+            walk_external_tree(root, &path, out)?;
+        } else if meta.is_file() {
+            out.push((name, path, ExternalKind::File));
+        } else {
+            return Err(KratError::UnsafePath(format!(
+                "external RAR tool produced an unsupported file type for '{name}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn ensure_external_parent_dirs(dest: &Path, name: &str, dirs_created: &mut u32) -> Result<()> {
+    let parts: Vec<&str> = name.split('/').collect();
+    if parts.len() <= 1 {
+        return Ok(());
+    }
+    let mut prefix = String::new();
+    for part in &parts[..parts.len() - 1] {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(part);
+        if ensure_directory(dest, &prefix)? {
+            *dirs_created += 1;
+        }
+    }
+    Ok(())
+}
+
+fn external_wanted(selection: &Option<HashSet<String>>, name: &str) -> bool {
+    match selection {
+        None => true,
+        Some(set) => {
+            set.contains(name)
+                || set
+                    .iter()
+                    .any(|selected| name.starts_with(&format!("{selected}/")))
+        }
+    }
+}
+
 pub struct RarReader {
     path: PathBuf,
     info: ArchiveInfo,
     password: Option<String>,
     limits: SecurityLimits,
+    backend: RarBackend,
 }
 
 impl RarReader {
     pub fn open(path: &Path, options: OpenOptions) -> Result<Self> {
         let password = options.password.filter(|p| !p.is_empty());
-        let archive =
-            Archive::open_with_password(path, password.as_deref()).map_err(map_rar_err)?;
+        let archive = match Archive::open_with_password(path, password.as_deref()) {
+            Ok(archive) => archive,
+            Err(err) => {
+                let fallback = matches!(
+                    err,
+                    rarchive::Error::OldFormat
+                        | rarchive::Error::Unsupported(_)
+                        | rarchive::Error::Corrupt(_)
+                );
+                if fallback {
+                    if let Some(tool) = rar_creator_path() {
+                        let reason = err.to_string();
+                        return Self::open_external(path, password, options.limits, tool, reason);
+                    }
+                }
+                return Err(map_rar_err(err));
+            }
+        };
         let archive_size = fs::metadata(path)?.len();
         let unsupported = archive.unsupported();
         let unsupported_name = unsupported.as_ref().map(|(e, _)| e.name.clone());
@@ -118,6 +450,47 @@ impl RarReader {
             info,
             password,
             limits: options.limits,
+            backend: RarBackend::Native,
+        })
+    }
+
+    fn open_external(
+        path: &Path,
+        password: Option<String>,
+        limits: SecurityLimits,
+        tool: PathBuf,
+        reason: String,
+    ) -> Result<Self> {
+        let names = external_list_names(&tool, path, password.as_deref(), &CancelToken::new())?;
+        let mut entries = Vec::with_capacity(names.len());
+        for name in names {
+            let mut meta = EntryMeta::file(name, 0);
+            meta.method = Some("RAR external".into());
+            entries.push(meta);
+        }
+        let archive_size = fs::metadata(path)?.len();
+        let info = ArchiveInfo {
+            format: Format::Rar,
+            format_label: "RAR · external tool".into(),
+            path: path.display().to_string(),
+            archive_size,
+            entries,
+            total_size: 0,
+            total_compressed: Some(0),
+            encrypted: false,
+            solid: false,
+            comment: None,
+            warnings: vec![format!(
+                "RAR features outside rarchive ({reason}); using external RAR tool {}",
+                tool.display()
+            )],
+        };
+        Ok(Self {
+            path: path.to_path_buf(),
+            info,
+            password,
+            limits,
+            backend: RarBackend::External { tool },
         })
     }
 
@@ -135,6 +508,10 @@ impl RarReader {
         progress: &ProgressSink,
         cancel: &CancelToken,
     ) -> Result<ExtractReport> {
+        if let RarBackend::External { tool } = &self.backend {
+            let tool = tool.clone();
+            return self.extract_external(&tool, options, progress, cancel);
+        }
         let started = Instant::now();
         cancel.check()?;
         let selection_refs: Option<HashSet<&str>> = options
@@ -248,6 +625,10 @@ impl RarReader {
     }
 
     pub fn test(&mut self, progress: &ProgressSink, cancel: &CancelToken) -> Result<TestReport> {
+        if let RarBackend::External { tool } = &self.backend {
+            let tool = tool.clone();
+            return self.test_external(&tool, progress, cancel);
+        }
         let started = Instant::now();
         cancel.check()?;
         let mut guard = BombGuard::new(self.limits.clone());
@@ -297,6 +678,232 @@ impl RarReader {
             ok: failures.is_empty(),
             files_checked: shared.files_checked.load(Ordering::Relaxed),
             bytes_verified: shared.bytes_verified.load(Ordering::Relaxed),
+            failures,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        })
+    }
+    fn extract_external(
+        &self,
+        tool: &Path,
+        options: &ExtractOptions,
+        progress: &ProgressSink,
+        cancel: &CancelToken,
+    ) -> Result<ExtractReport> {
+        let started = Instant::now();
+        cancel.check()?;
+        let selection_owned: Option<HashSet<String>> = options
+            .selection
+            .as_ref()
+            .map(|names| names.iter().cloned().collect());
+        let mut warnings = Vec::new();
+        if let Some(names) = &options.selection {
+            let known: HashSet<&str> = self.info.entries.iter().map(|e| e.path.as_str()).collect();
+            for name in names {
+                if !known.contains(name.as_str())
+                    && !known
+                        .iter()
+                        .any(|known_name| known_name.starts_with(&format!("{name}/")))
+                {
+                    warnings.push(format!("requested entry '{name}' was not found"));
+                }
+            }
+        }
+        let temp = unique_external_temp_dir("krat-rar-ext")?;
+        let archive_abs = std::path::absolute(&self.path)?;
+        let mut args = vec![
+            "x".to_string(),
+            "-idq".to_string(),
+            "-y".to_string(),
+            "-o+".to_string(),
+        ];
+        if let Some(switch) = rar_password_switch(self.password.as_deref())? {
+            args.push(switch);
+        }
+        args.push(archive_abs.to_string_lossy().to_string());
+        args.push(format!(
+            "{}{}",
+            temp.path.display(),
+            std::path::MAIN_SEPARATOR
+        ));
+        progress.emit(Progress {
+            kind: "extract".into(),
+            stage: "Extracting RAR archive with external RAR tool".into(),
+            current_path: None,
+            bytes_done: 0,
+            bytes_total: 0,
+            files_done: 0,
+            files_total: self.info.entries.len() as u32,
+            throughput_bps: 0.0,
+            eta_secs: None,
+            elapsed_secs: 0.0,
+            message: None,
+        });
+        let (ok, stdout, stderr) = run_external_rar(tool, &args, cancel)?;
+        if !ok {
+            return Err(map_external_failure(
+                &stderr,
+                &stdout,
+                self.password.as_deref(),
+                "extracting",
+            ));
+        }
+        let mut tree = Vec::new();
+        walk_external_tree(&temp.path, &temp.path, &mut tree)?;
+        let selected_files = tree
+            .iter()
+            .filter(|(name, _, kind)| {
+                matches!(kind, ExternalKind::File) && external_wanted(&selection_owned, name)
+            })
+            .count() as u32;
+        let bytes_total: u64 = tree
+            .iter()
+            .filter(|(name, _, kind)| {
+                matches!(kind, ExternalKind::File) && external_wanted(&selection_owned, name)
+            })
+            .filter_map(|(_, path, _)| fs::symlink_metadata(path).ok().map(|m| m.len()))
+            .sum();
+        let reporter =
+            ProgressReporter::new("extract", bytes_total, selected_files, progress.clone());
+        reporter.set_stage("Extracting RAR archive (external tool)");
+        fs::create_dir_all(&options.dest)?;
+        let conflict = options.effective_conflict();
+        let mut guard = BombGuard::new(self.limits.clone());
+        let mut files_extracted = 0u32;
+        let mut dirs_created = 0u32;
+        let mut bytes_written = 0u64;
+        let mut entries_skipped = 0u32;
+        for (name, path, kind) in tree {
+            let wanted = external_wanted(&selection_owned, &name);
+            match kind {
+                ExternalKind::Dir => {
+                    if wanted {
+                        if ensure_directory(&options.dest, &name)? {
+                            dirs_created += 1;
+                        }
+                    } else {
+                        entries_skipped += 1;
+                    }
+                }
+                ExternalKind::Symlink => {
+                    if !wanted {
+                        entries_skipped += 1;
+                        continue;
+                    }
+                    if !options.limits.allow_symlinks {
+                        return Err(KratError::UnsafePath(format!(
+                            "RAR link member '{}' is rejected by default (links are not extracted)",
+                            name
+                        )));
+                    }
+                    let target = fs::read_link(&path)?;
+                    let target_str = target.to_string_lossy().to_string();
+                    validate_symlink_target(&name, &target_str)?;
+                    let meta = EntryMeta::file(name.clone(), target_str.len() as u64);
+                    guard.check_entry(&meta)?;
+                    guard.record_written(target_str.len() as u64)?;
+                    if place_symlink(&options.dest, &name, &target_str, conflict)? {
+                        files_extracted += 1;
+                        bytes_written += target_str.len() as u64;
+                        reporter.add_bytes(target_str.len() as u64, Some(&name));
+                        reporter.add_file();
+                    } else {
+                        entries_skipped += 1;
+                    }
+                }
+                ExternalKind::File => {
+                    if !wanted {
+                        entries_skipped += 1;
+                        continue;
+                    }
+                    let size = fs::symlink_metadata(&path)?.len();
+                    let meta = EntryMeta::file(name.clone(), size);
+                    guard.check_entry(&meta)?;
+                    match resolve_conflict_target(&options.dest, &name, conflict)? {
+                        ConflictOutcome::Skip => {
+                            entries_skipped += 1;
+                        }
+                        ConflictOutcome::Use(target) => {
+                            guard.record_written(size)?;
+                            ensure_external_parent_dirs(&options.dest, &name, &mut dirs_created)?;
+                            let mut staged = StagedFile::create(&target, true)?;
+                            let mut source = fs::File::open(&path)?;
+                            let mut buf = [0u8; 64 * 1024];
+                            loop {
+                                if cancel.is_cancelled() {
+                                    return Err(KratError::Cancelled);
+                                }
+                                let n = source.read(&mut buf)?;
+                                if n == 0 {
+                                    break;
+                                }
+                                staged.write_all(&buf[..n])?;
+                            }
+                            staged.commit()?;
+                            files_extracted += 1;
+                            bytes_written += size;
+                            reporter.add_bytes(size, Some(&name));
+                            reporter.add_file();
+                        }
+                    }
+                }
+            }
+        }
+        reporter.finish("Extraction complete");
+        Ok(ExtractReport {
+            format: Format::Rar,
+            dest: options.dest.display().to_string(),
+            files_extracted,
+            dirs_created,
+            bytes_written,
+            entries_skipped,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            warnings,
+        })
+    }
+
+    fn test_external(
+        &self,
+        tool: &Path,
+        progress: &ProgressSink,
+        cancel: &CancelToken,
+    ) -> Result<TestReport> {
+        let started = Instant::now();
+        cancel.check()?;
+        let archive_abs = std::path::absolute(&self.path)?;
+        let mut args = vec!["t".to_string(), "-idq".to_string(), "-y".to_string()];
+        if let Some(switch) = rar_password_switch(self.password.as_deref())? {
+            args.push(switch);
+        }
+        args.push(archive_abs.to_string_lossy().to_string());
+        let reporter =
+            ProgressReporter::new("test", 0, self.info.entries.len() as u32, progress.clone());
+        reporter.set_stage("Verifying RAR archive with external RAR tool");
+        let (ok, stdout, stderr) = run_external_rar(tool, &args, cancel)?;
+        let failures = if ok {
+            Vec::new()
+        } else {
+            let combined = format!("{stderr}\n{stdout}").to_ascii_lowercase();
+            if combined.contains("password") || combined.contains("encrypted") {
+                return Err(map_external_failure(
+                    &stderr,
+                    &stdout,
+                    self.password.as_deref(),
+                    "testing",
+                ));
+            }
+            let detail = first_external_line(&stderr);
+            vec![if detail.is_empty() {
+                "external RAR tool reported an integrity failure".to_string()
+            } else {
+                detail
+            }]
+        };
+        reporter.finish("Verification complete");
+        Ok(TestReport {
+            format: Format::Rar,
+            ok: failures.is_empty(),
+            files_checked: self.info.entries.len() as u32,
+            bytes_verified: 0,
             failures,
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
@@ -421,14 +1028,16 @@ pub(crate) fn create_rar_with_tool(
             "RAR creation requires the RAR format".into(),
         ));
     }
-    if options
+    let password = options
         .password
         .as_deref()
-        .is_some_and(|password| !password.is_empty())
-    {
-        return Err(KratError::UnsupportedFeature(
-            "password-protected RAR creation is not supported by the external-tool path; use ZIP, 7z, KGB or ZPAQ for encrypted archives".into(),
-        ));
+        .filter(|value| !value.is_empty());
+    if let Some(pwd) = password {
+        if pwd.len() > 127 || pwd.chars().any(|c| c == '\0' || c.is_control()) {
+            return Err(KratError::Other(
+                "RAR password must be at most 127 characters without control characters".into(),
+            ));
+        }
     }
     if options.sources.is_empty() {
         return Err(KratError::Other(
@@ -466,9 +1075,13 @@ pub(crate) fn create_rar_with_tool(
     };
     let level = rar_level_for(options.level.unwrap_or(5));
     let mut command = Command::new(tool);
+    command.arg("a").arg(format!("-m{level}")).arg("-ma5");
+    if let Some(pwd) = password {
+        // RAR CLI only accepts passwords as switch arguments; -hp encrypts
+        // headers and data. The password is never included in errors/reports.
+        command.arg(format!("-hp{pwd}"));
+    }
     command
-        .arg("a")
-        .arg(format!("-m{level}"))
         .arg("-r")
         .arg("-ep1")
         .arg("-idq")
@@ -605,7 +1218,7 @@ mod create_tests {
         let tool = dir.join("fake-rar.sh");
         fs::write(
             &tool,
-            "#!/bin/sh\n# args: a -mN -r -ep1 -idq -y archive sources...\nprintf 'FAKE-RAR-DATA' > \"$7\"\nexit 0\n",
+            "#!/bin/sh\nfor arg in \"$@\"; do case \"$arg\" in *.rar) archive=\"$arg\";; esac; done\nprintf 'FAKE-RAR-DATA' > \"$archive\"\nexit 0\n",
         )
         .unwrap();
         fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
@@ -622,7 +1235,7 @@ mod create_tests {
     }
 
     #[test]
-    fn external_rar_tool_failure_and_password_refusal() {
+    fn external_rar_tool_failure_and_password_handling() {
         let dir = temp_dir("fail");
         let source = dir.join("hello.txt");
         fs::write(&source, b"data").unwrap();
@@ -636,13 +1249,37 @@ mod create_tests {
             .unwrap_err();
         assert!(matches!(err, KratError::Other(_)), "got {err:?}");
         assert!(!destination.exists());
-        options.password = Some("secret".into());
+        options.password = Some("secret pass".into());
         let err = create_rar_with_tool(&options, &tool, &ProgressSink::none(), &CancelToken::new())
             .unwrap_err();
-        assert!(
-            matches!(err, KratError::UnsupportedFeature(_)),
-            "got {err:?}"
-        );
+        assert!(matches!(err, KratError::Other(_)), "got {err:?}");
+        assert!(!err.to_string().contains("secret pass"));
+        options.password = Some("bad\npassword".into());
+        let err = create_rar_with_tool(&options, &tool, &ProgressSink::none(), &CancelToken::new())
+            .unwrap_err();
+        assert!(matches!(err, KratError::Other(_)), "got {err:?}");
+        assert!(!destination.exists());
+
+        // Fake tool records argv and writes the archive at $8 (a -mN -ma5 -hp... -r -ep1 -idq -y archive).
+        fs::write(
+            &tool,
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/args.txt\"\nfor arg in \"$@\"; do case \"$arg\" in *.rar) archive=\"$arg\";; esac; done\nprintf 'fake' > \"$archive\"\nexit 0\n",
+        )
+        .unwrap();
+        let mut ok_options = CreateOptions::new(vec![source], destination.clone(), Format::Rar);
+        ok_options.password = Some("secret pass".into());
+        let report = create_rar_with_tool(
+            &ok_options,
+            &tool,
+            &ProgressSink::none(),
+            &CancelToken::new(),
+        )
+        .unwrap();
+        assert_eq!(report.files, 1);
+        let args = fs::read_to_string(dir.join("args.txt")).unwrap();
+        assert!(args.contains("-ma5"), "{args}");
+        assert!(args.contains("-hpsecret pass"), "{args}");
+        assert!(!report.warnings.iter().any(|w| w.contains("secret pass")));
         let _ = fs::remove_dir_all(&dir);
     }
 }
@@ -1006,5 +1643,242 @@ impl Sink for RarTestSink {
             self.shared.reporter.add_file();
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod external_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("krat-rar-external-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn fake_archive(dir: &Path) -> PathBuf {
+        let archive = dir.join("legacy.rar");
+        fs::write(&archive, b"Rar!\x1a\x07\x00fake").unwrap();
+        archive
+    }
+
+    const BASIC_TOOL: &str = r#"#!/bin/sh
+cmd="$1"; shift
+printf '%s\n' "$cmd" "$@" >> "$(dirname "$0")/args.log"
+if [ "$cmd" = "lb" ]; then
+  printf 'hello.txt\nsub/inner.txt\n'
+  exit 0
+fi
+if [ "$cmd" = "t" ]; then
+  exit 0
+fi
+if [ "$cmd" = "x" ]; then
+  for last; do :; done
+  dest="$last"
+  mkdir -p "$dest/sub"
+  printf 'hello external\n' > "$dest/hello.txt"
+  printf 'inner data\n' > "$dest/sub/inner.txt"
+  exit 0
+fi
+exit 1
+"#;
+
+    #[test]
+    fn external_fallback_lists_extracts_and_tests() {
+        let dir = temp_dir("basic");
+        let tool = script(&dir, "fake-rar.sh", BASIC_TOOL);
+        let archive = fake_archive(&dir);
+        let mut reader = RarReader::open_external(
+            &archive,
+            None,
+            SecurityLimits::default(),
+            tool.clone(),
+            "RAR 1.4".into(),
+        )
+        .unwrap();
+        assert_eq!(reader.info().entries.len(), 2);
+        assert!(reader.info().format_label.contains("external"));
+        assert!(reader.info().warnings.iter().any(|w| w.contains("RAR 1.4")));
+
+        let out = dir.join("out");
+        let report = reader
+            .extract(
+                &ExtractOptions::new(&out),
+                &ProgressSink::none(),
+                &CancelToken::new(),
+            )
+            .unwrap();
+        assert_eq!(report.files_extracted, 2);
+        assert_eq!(
+            fs::read_to_string(out.join("hello.txt")).unwrap(),
+            "hello external\n"
+        );
+        assert_eq!(
+            fs::read_to_string(out.join("sub/inner.txt")).unwrap(),
+            "inner data\n"
+        );
+        let test = reader
+            .test(&ProgressSink::none(), &CancelToken::new())
+            .unwrap();
+        assert!(test.ok);
+        assert_eq!(test.files_checked, 2);
+
+        // Selection only extracts the requested file (and creates its parent).
+        let selected = dir.join("selected");
+        let mut options = ExtractOptions::new(&selected);
+        options.selection = Some(vec!["sub/inner.txt".into()]);
+        let report = reader
+            .extract(&options, &ProgressSink::none(), &CancelToken::new())
+            .unwrap();
+        assert_eq!(report.files_extracted, 1);
+        assert!(selected.join("sub/inner.txt").is_file());
+        assert!(!selected.join("hello.txt").exists());
+
+        let log = fs::read_to_string(dir.join("args.log")).unwrap();
+        assert!(log.contains("x\n"), "{log}");
+        assert!(log.contains("lb\n"), "{log}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn external_fallback_password_args_and_errors() {
+        let dir = temp_dir("password");
+        let tool = script(
+            &dir,
+            "password-rar.sh",
+            r#"#!/bin/sh
+cmd="$1"; shift
+printf '%s\n' "$cmd" "$@" >> "$(dirname "$0")/args.log"
+case " $* " in
+  *" -psecret "*) ;;
+  *) echo "Enter password" >&2; exit 1 ;;
+esac
+if [ "$cmd" = "lb" ]; then printf 'secret.txt\n'; exit 0; fi
+if [ "$cmd" = "x" ]; then for last; do :; done; printf 'secret data\n' > "$last/secret.txt"; exit 0; fi
+exit 0
+"#,
+        );
+        let archive = fake_archive(&dir);
+        let mut reader = RarReader::open_external(
+            &archive,
+            Some("secret".into()),
+            SecurityLimits::default(),
+            tool.clone(),
+            "PKWARE strong encryption".into(),
+        )
+        .unwrap();
+        let out = dir.join("out");
+        reader
+            .extract(
+                &ExtractOptions::new(&out),
+                &ProgressSink::none(),
+                &CancelToken::new(),
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(out.join("secret.txt")).unwrap(),
+            "secret data\n"
+        );
+        let log = fs::read_to_string(dir.join("args.log")).unwrap();
+        assert!(log.contains("-psecret"), "{log}");
+
+        // Missing password maps to PasswordRequired; wrong password to WrongPassword.
+        let err = RarReader::open_external(
+            &archive,
+            None,
+            SecurityLimits::default(),
+            tool.clone(),
+            "encrypted".into(),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(err, KratError::PasswordRequired), "got {err:?}");
+        let err = RarReader::open_external(
+            &archive,
+            Some("wrong".into()),
+            SecurityLimits::default(),
+            tool,
+            "encrypted".into(),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(err, KratError::WrongPassword), "got {err:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn external_fallback_rejects_unsafe_names_and_symlinks() {
+        let dir = temp_dir("unsafe");
+        let traversal_tool = script(
+            &dir,
+            "traversal-rar.sh",
+            "#!/bin/sh\nif [ \"$1\" = \"lb\" ]; then printf '../escape.txt\\n'; exit 0; fi\nexit 1\n",
+        );
+        let archive = fake_archive(&dir);
+        let err = RarReader::open_external(
+            &archive,
+            None,
+            SecurityLimits::default(),
+            traversal_tool,
+            "old".into(),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(err, KratError::UnsafePath(_)), "got {err:?}");
+
+        let link_tool = script(
+            &dir,
+            "link-rar.sh",
+            r#"#!/bin/sh
+if [ "$1" = "lb" ]; then printf 'hello.txt\nlink\n'; exit 0; fi
+if [ "$1" = "x" ]; then
+  for last; do :; done
+  dest="$last"
+  printf 'hello\n' > "$dest/hello.txt"
+  ln -s hello.txt "$dest/link"
+  exit 0
+fi
+exit 1
+"#,
+        );
+        let mut reader = RarReader::open_external(
+            &archive,
+            None,
+            SecurityLimits::default(),
+            link_tool.clone(),
+            "custom RarVM".into(),
+        )
+        .unwrap();
+        let err = reader
+            .extract(
+                &ExtractOptions::new(dir.join("denied")),
+                &ProgressSink::none(),
+                &CancelToken::new(),
+            )
+            .unwrap_err();
+        assert!(matches!(err, KratError::UnsafePath(_)), "got {err:?}");
+
+        let mut options = ExtractOptions::new(dir.join("allowed"));
+        options.limits.allow_symlinks = true;
+        reader
+            .extract(&options, &ProgressSink::none(), &CancelToken::new())
+            .unwrap();
+        let link = dir.join("allowed/link");
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read_link(&link).unwrap(), Path::new("hello.txt"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,11 +1,15 @@
 use std::fs;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::path::Path;
 use std::path::PathBuf;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::process::Command;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use krat_installer::{
     build_installer, default_install_destination, estimate_installer, inspect_package,
-    install_package, make_side_image_meta, BuildRequest, BuildReport, InstallerEstimateReport,
-    InstallReport, InstallerTier, ScanOptions, SideImageInput, SigningIdentity,
+    install_package, make_side_image_meta, BuildReport, BuildRequest, InstallReport,
+    InstallerEstimateReport, InstallerTier, ScanOptions, SideImageInput, SigningIdentity,
     SigningIdentityInfo,
 };
 use serde::{Deserialize, Serialize};
@@ -66,7 +70,7 @@ pub(crate) struct InstallerOpenInfo {
     pub default_destination: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct InstallerBuildRequest {
     pub sources: Vec<String>,
@@ -87,31 +91,6 @@ pub(crate) struct InstallerBuildRequest {
     pub api_key: Option<String>,
     pub upload_unknown: bool,
     pub skip_cloud_scan: bool,
-}
-
-impl Default for InstallerBuildRequest {
-    fn default() -> Self {
-        Self {
-            sources: Vec::new(),
-            output: String::new(),
-            product_name: String::new(),
-            product_version: String::new(),
-            publisher: String::new(),
-            install_dir_name: String::new(),
-            tier: String::new(),
-            welcome_title: String::new(),
-            welcome_body: String::new(),
-            terms_title: String::new(),
-            terms_body: String::new(),
-            terms_checkbox_label: String::new(),
-            require_accept: false,
-            side_image_base64: None,
-            side_image_mime: None,
-            api_key: None,
-            upload_unknown: false,
-            skip_cloud_scan: false,
-        }
-    }
 }
 
 /// Load or create the local installer signing key and return its public info.
@@ -160,7 +139,9 @@ pub(crate) async fn installer_pick_image_cmd() -> Option<String> {
 
 /// Estimate installer size and pack/extract costs for every tier.
 #[tauri::command]
-pub(crate) async fn installer_estimate_cmd(sources: Vec<String>) -> Result<InstallerEstimateReport, String> {
+pub(crate) async fn installer_estimate_cmd(
+    sources: Vec<String>,
+) -> Result<InstallerEstimateReport, String> {
     if sources.is_empty() {
         return Err("Choose at least one file or folder to install".into());
     }
@@ -256,7 +237,10 @@ pub(crate) async fn installer_build_cmd(
 
 /// Inspect an installer package and return its info plus default destination.
 #[tauri::command]
-pub(crate) async fn installer_open_cmd(app: AppHandle, path: String) -> Result<InstallerOpenInfo, String> {
+pub(crate) async fn installer_open_cmd(
+    app: AppHandle,
+    path: String,
+) -> Result<InstallerOpenInfo, String> {
     if path.is_empty() {
         return Err("Choose an installer first".into());
     }
@@ -268,8 +252,9 @@ pub(crate) async fn installer_open_cmd(app: AppHandle, path: String) -> Result<I
     .await
     .map_err(|err| format!("inspect task failed: {err}"))?
     .map_err(|err| err.to_string())?;
-    let default_destination =
-        default_install_destination(&info.manifest, &home_dir()).to_string_lossy().to_string();
+    let default_destination = default_install_destination(&info.manifest, &home_dir())
+        .to_string_lossy()
+        .to_string();
     Ok(InstallerOpenInfo {
         package: info,
         default_destination,
@@ -337,6 +322,450 @@ pub(crate) async fn pick_installer_cmd() -> Option<String> {
         .map(|h| h.path().to_string_lossy().to_string())
 }
 
+#[derive(Clone, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InstallerExportReport {
+    pub output: String,
+    pub format: String,
+    pub size: u64,
+    pub signed: bool,
+    pub signer: String,
+    pub bundled_runtime: bool,
+    pub warnings: Vec<String>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn safe_export_name(product: &str) -> String {
+    let cleaned: String = product
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    if trimmed.is_empty() {
+        "Krat Installer".into()
+    } else {
+        trimmed.chars().take(80).collect()
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn launcher_script(payload_name: &str) -> String {
+    format!(
+        "#!/bin/sh\nset -eu\nHERE=\"$(cd \"$(dirname \"$0\")/../../..\" && pwd)\"\nexec \"$HERE/Krat.app/Contents/MacOS/krat-gui\" --installer \"$HERE/{payload_name}\"\n"
+    )
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn launcher_info_plist(product: &str, version: &str, executable: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>{name}</string>
+  <key>CFBundleDisplayName</key><string>{name}</string>
+  <key>CFBundleIdentifier</key><string>dev.krat.archiver.installer.launcher</string>
+  <key>CFBundleVersion</key><string>{version}</string>
+  <key>CFBundleShortVersionString</key><string>{version}</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleExecutable</key><string>{executable}</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+"#,
+        name = xml_escape(product),
+        version = xml_escape(version),
+        executable = xml_escape(executable),
+    )
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn nsis_script(product: &str, _version: &str, output_name: &str) -> String {
+    let safe = safe_export_name(product);
+    format!(
+        r#"Unicode True
+OutFile "{output_name}"
+InstallDir "$LOCALAPPDATA\Programs\{safe}"
+RequestExecutionLevel user
+ShowInstDetails show
+Section "Install"
+  SetOutPath "$INSTDIR"
+  File "krat-gui.exe"
+  File "payload.kratinst"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  CreateShortcut "$DESKTOP\Install {safe}.lnk" "$INSTDIR\krat-gui.exe" "--installer `"$INSTDIR\payload.kratinst`""
+  ExecShell "open" "$INSTDIR\krat-gui.exe" "--installer `"$INSTDIR\payload.kratinst`""
+SectionEnd
+Section "Uninstall"
+  Delete "$DESKTOP\Install {safe}.lnk"
+  Delete "$INSTDIR\krat-gui.exe"
+  Delete "$INSTDIR\payload.kratinst"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
+SectionEnd
+"#,
+        output_name = output_name.replace('"', ""),
+        safe = safe,
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn copy_dir_all(source: &Path, destination: &Path) -> Result<(), String> {
+    fs::create_dir_all(destination).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(source).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let src = entry.path();
+        let dst = destination.join(entry.file_name());
+        let meta = fs::symlink_metadata(&src).map_err(|e| e.to_string())?;
+        if meta.file_type().is_symlink() {
+            let target = fs::read_link(&src).map_err(|e| e.to_string())?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&target, &dst).map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            {
+                if target.is_dir() {
+                    std::os::windows::fs::symlink_dir(&target, &dst).map_err(|e| e.to_string())?;
+                } else {
+                    std::os::windows::fs::symlink_file(&target, &dst).map_err(|e| e.to_string())?;
+                }
+            }
+        } else if meta.is_dir() {
+            copy_dir_all(&src, &dst)?;
+        } else {
+            fs::copy(&src, &dst).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn unique_export_dir() -> Result<PathBuf, String> {
+    let parent = std::env::temp_dir();
+    fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for attempt in 0..64u64 {
+        let path = parent.join(format!(
+            "krat-standalone-export-{}-{stamp}-{attempt}",
+            std::process::id()
+        ));
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&path) {
+            Ok(()) => return Ok(path),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    Err("could not allocate a temporary export folder".into())
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn run_checked(command: &mut Command, what: &str) -> Result<(), String> {
+    let output = command
+        .output()
+        .map_err(|err| format!("could not run {what}: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = stderr.trim();
+        let detail = if detail.is_empty() {
+            stdout.trim()
+        } else {
+            detail
+        };
+        return Err(format!("{what} failed: {detail}"));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn sign_macos_path(path: &Path, identity: Option<&str>, deep: bool) -> Result<String, String> {
+    let mut command = Command::new("codesign");
+    command
+        .arg("--force")
+        .arg("--sign")
+        .arg(identity.unwrap_or("-"));
+    if deep {
+        command.arg("--deep");
+    }
+    if identity.is_some() {
+        command.arg("--timestamp").arg("--options").arg("runtime");
+    }
+    command.arg(path);
+    run_checked(&mut command, "codesign")?;
+    Ok(identity.unwrap_or("ad-hoc").to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn export_macos_dmg(
+    package_path: &Path,
+    output_path: &Path,
+    product: &str,
+    version: &str,
+) -> Result<InstallerExportReport, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let app_bundle = exe
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("app") && p.is_dir())
+        .ok_or_else(|| {
+            "Standalone DMG export must be run from the bundled Krat.app (not a loose binary)."
+                .to_string()
+        })?
+        .to_path_buf();
+    let identity = std::env::var("CODESIGN_IDENTITY")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    export_macos_dmg_with_app(
+        package_path,
+        output_path,
+        product,
+        version,
+        &app_bundle,
+        identity.as_deref(),
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn export_macos_dmg_with_app(
+    package_path: &Path,
+    output_path: &Path,
+    product: &str,
+    version: &str,
+    app_bundle: &Path,
+    identity: Option<&str>,
+) -> Result<InstallerExportReport, String> {
+    let stage = unique_export_dir()?;
+    let result = (|| -> Result<InstallerExportReport, String> {
+        let bundled_app = stage.join("Krat.app");
+        copy_dir_all(app_bundle, &bundled_app)?;
+        let payload_name = "payload.kratinst";
+        fs::copy(package_path, stage.join(payload_name)).map_err(|e| e.to_string())?;
+        let safe = safe_export_name(product);
+        let launcher_name = format!("Install {safe}");
+        let launcher_app = stage.join(format!("{launcher_name}.app"));
+        let macos_dir = launcher_app.join("Contents/MacOS");
+        fs::create_dir_all(&macos_dir).map_err(|e| e.to_string())?;
+        fs::write(
+            launcher_app.join("Contents/Info.plist"),
+            launcher_info_plist(&launcher_name, version, "launcher"),
+        )
+        .map_err(|e| e.to_string())?;
+        let script_path = macos_dir.join("launcher");
+        fs::write(&script_path, launcher_script(payload_name)).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&script_path, fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+        }
+        let mut warnings = Vec::new();
+        let signer = sign_macos_path(&launcher_app, identity, false)?;
+        if let Some(id) = identity {
+            sign_macos_path(&bundled_app, Some(id), true)?;
+        } else {
+            warnings.push(
+                "No CODESIGN_IDENTITY configured: launcher is ad-hoc signed; Krat.app keeps its existing signature."
+                    .into(),
+            );
+        }
+        if let Some(parent) = output_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+        }
+        let _ = fs::remove_file(output_path);
+        let mut diskutil = Command::new("diskutil");
+        diskutil
+            .arg("image")
+            .arg("create")
+            .arg("from")
+            .arg(&stage)
+            .arg("--format")
+            .arg("UDZO")
+            .arg("--volumeName")
+            .arg(format!("Install {safe}"))
+            .arg(output_path);
+        run_checked(&mut diskutil, "diskutil image create")?;
+        if let Some(id) = identity {
+            sign_macos_path(output_path, Some(id), false)?;
+        }
+        let size = fs::metadata(output_path).map_err(|e| e.to_string())?.len();
+        Ok(InstallerExportReport {
+            output: output_path.to_string_lossy().to_string(),
+            format: "dmg".into(),
+            size,
+            signed: identity.is_some(),
+            signer,
+            bundled_runtime: true,
+            warnings,
+        })
+    })();
+    let _ = fs::remove_dir_all(&stage);
+    result
+}
+
+#[cfg(target_os = "windows")]
+fn export_windows_exe(
+    package_path: &Path,
+    output_path: &Path,
+    product: &str,
+    version: &str,
+) -> Result<InstallerExportReport, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let stage = unique_export_dir()?;
+    let result = (|| -> Result<InstallerExportReport, String> {
+        fs::copy(&exe, stage.join("krat-gui.exe")).map_err(|e| e.to_string())?;
+        fs::copy(package_path, stage.join("payload.kratinst")).map_err(|e| e.to_string())?;
+        let output_name = output_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Krat_Installer.exe".into());
+        let script_path = stage.join("installer.nsi");
+        fs::write(&script_path, nsis_script(product, version, &output_name))
+            .map_err(|e| e.to_string())?;
+        if let Some(parent) = output_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+        }
+        let mut makensis = Command::new("makensis");
+        makensis.current_dir(&stage).arg(&script_path);
+        if let Err(err) = run_checked(&mut makensis, "makensis") {
+            let fallback = output_path.with_extension("nsi");
+            let _ = fs::copy(&script_path, &fallback);
+            return Err(format!(
+                "{err}. Install NSIS (makensis) to build the standalone .exe; the generated script was saved to {}.",
+                fallback.display()
+            ));
+        }
+        let built = stage.join(&output_name);
+        if !built.is_file() {
+            return Err("makensis finished but did not produce the expected .exe".into());
+        }
+        fs::copy(&built, output_path).map_err(|e| e.to_string())?;
+        let mut warnings = Vec::new();
+        let mut signed = false;
+        let mut signer = "unsigned".to_string();
+        let pfx = std::env::var("WINDOWS_CERT_PFX")
+            .ok()
+            .filter(|v| !v.is_empty());
+        let pfx_password = std::env::var("WINDOWS_CERT_PASSWORD")
+            .ok()
+            .unwrap_or_default();
+        if let Some(pfx) = pfx {
+            let mut signtool = Command::new("signtool");
+            signtool
+                .args(["sign", "/fd", "SHA256", "/f"])
+                .arg(&pfx)
+                .arg("/p")
+                .arg(&pfx_password)
+                .arg("/tr")
+                .arg("http://timestamp.digicert.com")
+                .arg("/td")
+                .arg("SHA256")
+                .arg(output_path);
+            run_checked(&mut signtool, "signtool")?;
+            signed = true;
+            signer = "Authenticode".into();
+        } else {
+            warnings.push(
+                "No WINDOWS_CERT_PFX/WINDOWS_CERT_PASSWORD configured: standalone .exe is unsigned."
+                    .into(),
+            );
+        }
+        let size = fs::metadata(output_path).map_err(|e| e.to_string())?.len();
+        Ok(InstallerExportReport {
+            output: output_path.to_string_lossy().to_string(),
+            format: "exe".into(),
+            size,
+            signed,
+            signer,
+            bundled_runtime: true,
+            warnings,
+        })
+    })();
+    let _ = fs::remove_dir_all(&stage);
+    result
+}
+
+#[tauri::command]
+pub(crate) async fn installer_export_cmd(
+    package_path: String,
+    output_path: String,
+) -> Result<InstallerExportReport, String> {
+    if package_path.is_empty() || output_path.is_empty() {
+        return Err("Choose an installer package and an export path".into());
+    }
+    let package = PathBuf::from(package_path);
+    let output = PathBuf::from(output_path);
+    let package_for_inspect = package.clone();
+    let info =
+        tauri::async_runtime::spawn_blocking(move || inspect_package(&package_for_inspect, None))
+            .await
+            .map_err(|err| format!("inspect task failed: {err}"))?
+            .map_err(|err| err.to_string())?;
+    let product = info.manifest.product_name.clone();
+    let version = info.manifest.product_version.clone();
+    let ext = output
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        {
+            match ext.as_str() {
+                "dmg" => export_macos_dmg(&package, &output, &product, &version),
+                "exe" => Err("Standalone .exe export is available on Windows only".into()),
+                _ => Err("Choose a .dmg output path on macOS".into()),
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            match ext.as_str() {
+                "exe" => export_windows_exe(&package, &output, &product, &version),
+                "dmg" => Err("Standalone .dmg export is available on macOS only".into()),
+                _ => Err("Choose a .exe output path on Windows".into()),
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = (package, output, product, version, ext);
+            Err(
+                "Standalone installer export is available on macOS (.dmg) and Windows (.exe) only"
+                    .into(),
+            )
+        }
+    })
+    .await
+    .map_err(|err| format!("export task failed: {err}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +797,50 @@ mod tests {
         let err = installer_read_image_cmd(big.to_string_lossy().to_string()).unwrap_err();
         assert!(err.contains("exceeds"));
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn standalone_export_helpers_are_safe() {
+        let name = safe_export_name("Demo / App\"<x>");
+        assert!(!name.contains('/'));
+        assert!(!name.contains('<'));
+        let script = launcher_script("payload.kratinst");
+        assert!(script.contains("--installer"));
+        assert!(script.contains("payload.kratinst"));
+        let plist = launcher_info_plist("Demo & App", "1.0.0", "launcher");
+        assert!(plist.contains("Demo &amp; App"));
+        let nsi = nsis_script("Demo App", "1.0.0", "Krat_Installer.exe");
+        assert!(nsi.contains("OutFile \"Krat_Installer.exe\""));
+        assert!(nsi.contains("payload.kratinst"));
+        assert!(nsi.contains("--installer"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn standalone_dmg_export_contains_launcher_runtime_and_payload() {
+        let dir = std::env::temp_dir().join(format!("krat-export-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let fake_app = dir.join("Krat.app/Contents/MacOS");
+        fs::create_dir_all(&fake_app).unwrap();
+        fs::write(fake_app.join("krat-gui"), b"#!/bin/sh\nexit 0\n").unwrap();
+        let package = dir.join("Demo.kratinst");
+        fs::write(&package, b"fake package").unwrap();
+        let output = dir.join("Demo_Installer.dmg");
+        let report = export_macos_dmg_with_app(
+            &package,
+            &output,
+            "Demo App",
+            "1.0.0",
+            &dir.join("Krat.app"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(report.format, "dmg");
+        assert!(report.bundled_runtime);
+        assert!(output.is_file());
+        assert!(fs::metadata(&output).unwrap().len() > 1024);
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -10,11 +10,11 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Krat contributors"]
-repository = "https://github.com/krat-archiver/krat"
+repository = "https://github.com/legionsa/Krat-Archiever"
 rust-version = "1.89"
 
 [workspace.dependencies]

@@ -96,7 +96,12 @@ impl VtClient {
         })
     }
 
-    fn lookup(&self, sha256: &str, source: &std::path::Path, size: u64) -> Result<Verdict, InstallerError> {
+    fn lookup(
+        &self,
+        sha256: &str,
+        source: &std::path::Path,
+        size: u64,
+    ) -> Result<Verdict, InstallerError> {
         let url = format!("{}/api/v3/files/{sha256}", self.base_url);
         match self
             .agent
@@ -105,14 +110,15 @@ impl VtClient {
             .call()
         {
             Ok(mut response) => {
-                let body: Value = response
-                    .body_mut()
-                    .read_json()
-                    .map_err(|err| InstallerError::ScanFailed(format!("VirusTotal returned invalid JSON: {err}")))?;
+                let body: Value = response.body_mut().read_json().map_err(|err| {
+                    InstallerError::ScanFailed(format!("VirusTotal returned invalid JSON: {err}"))
+                })?;
                 let stats = body
                     .pointer("/data/attributes/last_analysis_stats")
                     .ok_or_else(|| {
-                        InstallerError::ScanFailed("VirusTotal response has no analysis stats".into())
+                        InstallerError::ScanFailed(
+                            "VirusTotal response has no analysis stats".into(),
+                        )
                     })?;
                 Ok(verdict_from_stats(stats))
             }
@@ -133,7 +139,10 @@ impl VtClient {
         sha256: &str,
     ) -> Result<Verdict, InstallerError> {
         let bytes = fs::read(source).map_err(|err| {
-            InstallerError::ScanFailed(format!("could not read {} for upload: {err}", source.display()))
+            InstallerError::ScanFailed(format!(
+                "could not read {} for upload: {err}",
+                source.display()
+            ))
         })?;
         if sha256_hex(&bytes) != sha256 {
             return Err(InstallerError::ScanFailed(
@@ -168,14 +177,15 @@ impl VtClient {
             )
             .send(&body[..])
             .map_err(map_http_error)?;
-        let payload: Value = response
-            .body_mut()
-            .read_json()
-            .map_err(|err| InstallerError::ScanFailed(format!("VirusTotal upload returned invalid JSON: {err}")))?;
+        let payload: Value = response.body_mut().read_json().map_err(|err| {
+            InstallerError::ScanFailed(format!("VirusTotal upload returned invalid JSON: {err}"))
+        })?;
         let analysis_id = payload
             .pointer("/data/id")
             .and_then(Value::as_str)
-            .ok_or_else(|| InstallerError::ScanFailed("VirusTotal upload returned no analysis id".into()))?;
+            .ok_or_else(|| {
+                InstallerError::ScanFailed("VirusTotal upload returned no analysis id".into())
+            })?;
         if !analysis_id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -199,10 +209,11 @@ impl VtClient {
                 .header("x-apikey", &self.api_key)
                 .call()
                 .map_err(map_http_error)?;
-            let body: Value = response
-                .body_mut()
-                .read_json()
-                .map_err(|err| InstallerError::ScanFailed(format!("VirusTotal analysis returned invalid JSON: {err}")))?;
+            let body: Value = response.body_mut().read_json().map_err(|err| {
+                InstallerError::ScanFailed(format!(
+                    "VirusTotal analysis returned invalid JSON: {err}"
+                ))
+            })?;
             let status = body
                 .pointer("/data/attributes/status")
                 .and_then(Value::as_str)
@@ -228,14 +239,8 @@ impl VtClient {
 }
 
 fn verdict_from_stats(stats: &Value) -> Verdict {
-    let malicious = stats
-        .get("malicious")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let suspicious = stats
-        .get("suspicious")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
+    let malicious = stats.get("malicious").and_then(Value::as_u64).unwrap_or(0);
+    let suspicious = stats.get("suspicious").and_then(Value::as_u64).unwrap_or(0);
     if malicious > 0 || suspicious > 0 {
         Verdict::Flagged {
             malicious,
@@ -259,14 +264,17 @@ fn map_http_error(err: ureq::Error) -> InstallerError {
 }
 
 fn normalize_base_url(custom: Option<&str>) -> Result<String, InstallerError> {
-    let raw = custom.unwrap_or(VT_DEFAULT_BASE_URL).trim().trim_end_matches('/');
+    let raw = custom
+        .unwrap_or(VT_DEFAULT_BASE_URL)
+        .trim()
+        .trim_end_matches('/');
     if raw.is_empty() {
         return Err(InstallerError::ScanFailed(
             "VirusTotal base URL is empty".into(),
         ));
     }
-    if raw.starts_with("https://") {
-        let host = raw[8..].split('/').next().unwrap_or("");
+    if let Some(rest) = raw.strip_prefix("https://") {
+        let host = rest.split('/').next().unwrap_or("");
         if host.is_empty() || raw.chars().any(|c| c.is_whitespace()) {
             return Err(InstallerError::ScanFailed(
                 "VirusTotal base URL is invalid".into(),
@@ -282,7 +290,8 @@ fn normalize_base_url(custom: Option<&str>) -> Result<String, InstallerError> {
         }
     }
     Err(InstallerError::ScanFailed(
-        "VirusTotal base URL must use https:// (plain http is allowed only for localhost tests)".into(),
+        "VirusTotal base URL must use https:// (plain http is allowed only for localhost tests)"
+            .into(),
     ))
 }
 

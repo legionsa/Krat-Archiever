@@ -53,9 +53,13 @@ provided, runs `notarize.sh` to produce the notarized DMG, deletes the
 temporary keychain in an `always()` step, and uploads only the notarized DMG.
 Required repository secrets: `APPLE_CERTIFICATE`,
 `APPLE_CERTIFICATE_PASSWORD`, plus either the API-key triple or Apple ID
-triple. No Developer ID identity is configured in this repository, so the published
-v0.2.0 DMG was built unsigned (ad-hoc signed, not notarized) by the workflow; once
-signing secrets are added, the same workflow signs, notarizes and staples the app and DMG.
+triple. No Developer ID identity is configured in this repository, so published DMGs are
+built unsigned (ad-hoc signed, not notarized) unless the full signing secret set
+is configured (partial signing secrets fail the build). When secrets are present,
+the workflow signs, notarizes and staples the app and a fresh DMG. The updater
+saves downloads under the app-data `updates/` folder rather than Downloads, and
+macOS startup skips auto-restoring Desktop/Documents/Downloads to avoid repeated
+TCC prompts.
 
 ## Windows — NSIS
 

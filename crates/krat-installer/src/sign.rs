@@ -7,9 +7,7 @@ use minisign::{KeyPair, PublicKey, SecretKey, SecretKeyBox, SignatureBox};
 use serde::{Deserialize, Serialize};
 
 use crate::error::InstallerError;
-use crate::model::{
-    now_unix, SigningInfo, SIGNATURE_ALGORITHM, SIGNER_NAME,
-};
+use crate::model::{now_unix, SigningInfo, SIGNATURE_ALGORITHM, SIGNER_NAME};
 
 static KEY_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -50,10 +48,7 @@ impl SigningIdentity {
         Self::from_parts(pair.pk, pair.sk)
     }
 
-    fn from_parts(
-        public_key: PublicKey,
-        secret_key: SecretKey,
-    ) -> Result<Self, InstallerError> {
+    fn from_parts(public_key: PublicKey, secret_key: SecretKey) -> Result<Self, InstallerError> {
         let public_key_base64 = public_key.to_base64();
         let key_id = key_id_for(&public_key);
         Ok(Self {
@@ -86,9 +81,9 @@ impl SigningIdentity {
             let text = fs::read_to_string(path)?;
             let secret_box = SecretKeyBox::from_string(&text)
                 .map_err(|err| InstallerError::Signing(format!("invalid signing key: {err}")))?;
-            let secret = secret_box
-                .into_unencrypted_secret_key()
-                .map_err(|err| InstallerError::Signing(format!("could not unlock signing key: {err}")))?;
+            let secret = secret_box.into_unencrypted_secret_key().map_err(|err| {
+                InstallerError::Signing(format!("could not unlock signing key: {err}"))
+            })?;
             let public = PublicKey::from_secret_key(&secret).map_err(|err| {
                 InstallerError::Signing(format!("could not derive public key: {err}"))
             })?;

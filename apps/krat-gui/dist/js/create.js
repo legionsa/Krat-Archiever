@@ -50,9 +50,6 @@ function blocker() {
     if (s.preset === "rar") return "RAR creation needs WinRAR/RAR CLI installed (not bundled), or set KRAT_RAR_BIN.";
     return "Extreme needs the zpaq Cargo feature.";
   }
-  if (s.preset === "rar" && s.password && s.password.trim()) {
-    return "Password-protected RAR creation is not supported; use ZIP, 7z, KGB or ZPAQ.";
-  }
   if (!(s.batch && s.items.length > 1) && (!s.destination || !s.destination.trim())) {
     return "Choose where to save the archive.";
   }
@@ -138,7 +135,7 @@ function rarRowHtml() {
     <span class="radio-mark radio-mark-lock" aria-hidden="true">R</span>
     <span class="preset-main">
       <span class="preset-name">${esc(p.label)} <span class="preset-readonly-tag">Needs rar CLI</span></span>
-      <span class="preset-tagline">RAR extraction is always built in (independent rarchive decoder); RAR creation requires an installed WinRAR/RAR command-line tool and is not bundled. No passwords.</span>
+      <span class="preset-tagline">RAR extraction uses the independent rarchive decoder, with external rar CLI fallback for legacy/advanced RAR features; RAR creation requires an installed WinRAR/RAR command-line tool and is not bundled. Supports RAR5 -hp passwords via that tool.</span>
     </span>
     <span class="preset-side"><span class="preset-badge">External tool</span></span>
   </label>`;

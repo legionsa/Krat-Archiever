@@ -25,6 +25,7 @@ import {
   openInstaller,
   installInstaller,
   pickInstaller,
+  exportInstaller,
   revealPath,
 } from "./bridge.js";
 import * as browser from "./browser.js";
@@ -73,6 +74,13 @@ export function isBusy() {
 function blocker() {
   const s = state.installer;
   if (!s.items.length) return "Add files or a folder to start.";
+  if (!String(s.productName || "").trim()) return "Enter a product name.";
+  if (!String(s.productVersion || "").trim()) return "Enter a product version.";
+  if (!String(s.installDirName || "").trim()) return "Enter a default install folder name.";
+  if (!String(s.welcomeTitle || "").trim()) return "Enter a welcome page title.";
+  if (!String(s.welcomeBody || "").trim()) return "Enter a welcome page message.";
+  if (!String(s.termsTitle || "").trim()) return "Enter a terms page title.";
+  if (s.requireAccept && !String(s.termsBody || "").trim()) return "Enter terms text or disable the acceptance checkbox.";
   if (!s.output || !s.output.trim()) return "Choose where to save the installer.";
   if (!TIER_ORDER.includes(s.tier)) return "Choose a compression tier.";
   return "";
@@ -82,6 +90,52 @@ function estimateFor(tierId) {
   const estimate = state.installer.estimate;
   if (!estimate || !Array.isArray(estimate.tiers)) return null;
   return estimate.tiers.find((t) => t && t.id === tierId) || null;
+}
+
+function normalizeEstimate(raw) {
+  const tiers = (((raw && raw.tiers) || [])).map((tier) => ({
+    ...tier,
+    id: tier.id || tier.tier,
+    label: tier.label || tier.tier || "Tier",
+    tagline: tier.tagline || "",
+    available: tier.available !== false,
+    estimated_bytes: Number(tier.estimatedBytes ?? tier.estimated_bytes ?? 0),
+    ratio: Number(tier.ratio ?? 0),
+    compress_ram_mb: Number(tier.compressRamMb ?? tier.compress_ram_mb ?? 0),
+    extract_ram_mb: Number(tier.extractRamMb ?? tier.extract_ram_mb ?? 0),
+    pack_speed: tier.packSpeed || tier.pack_speed || "",
+    install_speed: tier.installSpeed || tier.install_speed || "",
+  }));
+  return {
+    ...(raw || {}),
+    total_bytes: Number((raw && (raw.totalBytes ?? raw.total_bytes)) ?? 0),
+    files: Number((raw && raw.files) || 0),
+    dirs: Number((raw && raw.dirs) || 0),
+    tiers,
+    warnings: (raw && raw.warnings) || [],
+  };
+}
+
+function normalizeInstallReport(raw, manifest, fallbackDestination) {
+  const report = raw || {};
+  const signing = (manifest && manifest.signing) || {};
+  return {
+    ...report,
+    productName: report.productName ?? report.product_name ?? manifest.productName ?? "",
+    productVersion: report.productVersion ?? report.product_version ?? manifest.productVersion ?? "",
+    publisher: report.publisher ?? manifest.publisher ?? "",
+    destination: report.destination ?? fallbackDestination ?? "",
+    filesExtracted: Number(report.filesExtracted ?? report.files_extracted ?? 0),
+    dirsCreated: Number(report.dirsCreated ?? report.dirs_created ?? 0),
+    bytesWritten: Number(report.bytesWritten ?? report.bytes_written ?? 0),
+    entriesSkipped: Number(report.entriesSkipped ?? report.entries_skipped ?? 0),
+    payloadSha256: report.payloadSha256 ?? report.payload_sha256 ?? "",
+    signer: report.signer ?? signing.signer ?? "Krat Archiver",
+    keyId: report.keyId ?? report.key_id ?? signing.keyId ?? "",
+    trusted: report.trusted !== false,
+    receiptPath: report.receiptPath ?? report.receipt_path ?? "",
+    warnings: report.warnings || [],
+  };
 }
 
 async function refreshEstimate() {
@@ -100,7 +154,7 @@ async function refreshEstimate() {
     try {
       const estimate = await installerEstimate(s.items.map((item) => item.path));
       if (requestId !== s.estimateRequest) return;
-      s.estimate = estimate;
+      s.estimate = normalizeEstimate(estimate);
       s.estimateLoading = false;
       if (!installDirUserEdited && s.productName && (!s.installDirName || s.installDirName === installDirFromProductName(""))) {
         s.installDirName = installDirFromProductName(s.productName);
@@ -158,7 +212,7 @@ function identityHtml() {
   return `<div class="identity-strip">
     <span class="identity-label">Signed with ${esc(id.signer || "Krat Archiver")}</span>
     <span class="identity-value">key ${esc(id.keyId || "")} · ${esc(id.algorithm || "")}</span>
-    ${id.key_path ? `<span class="identity-key">${esc(id.key_path)}</span>` : ""}
+    ${id.keyPath || id.key_path ? `<span class="identity-key">${esc(id.keyPath || id.key_path)}</span>` : ""}
   </div>`;
 }
 
@@ -342,6 +396,19 @@ function joinPath(dir, name) {
   return `${dir.replace(/\/+$/, "")}/${name}`;
 }
 
+function standaloneExportExt() {
+  if (state.caps.platform === "macos") return "dmg";
+  if (state.caps.platform === "windows") return "exe";
+  return null;
+}
+
+function standaloneExportButtonHtml() {
+  const ext = standaloneExportExt();
+  if (!ext) return "";
+  const exporting = Boolean(state.installer.exporting);
+  return `<button class="pill" type="button" data-action="installer-export"${exporting ? " disabled" : ""}>${exporting ? "Exporting…" : `Export standalone .${ext}`}</button>`;
+}
+
 function resultHtml(report) {
   const verification = report && report.verification || {};
   const scan = report && report.scan || {};
@@ -372,8 +439,10 @@ function resultHtml(report) {
     </div>
     ${warningNotes(Array.isArray(scan && scan.warnings) ? scan.warnings : [])}
     ${warningNotes(Array.isArray(report && report.warnings) ? report.warnings : [])}
+    ${state.installer.exported ? `<p class="result-line result-dest">Standalone ${esc(String(state.installer.exported.format || "").toUpperCase())} exported: ${esc(state.installer.exported.output || "")}${state.installer.exported.signed ? ` · signed (${esc(state.installer.exported.signer || "OS")})` : " · unsigned/ad-hoc"}</p>${warningNotes(Array.isArray(state.installer.exported.warnings) ? state.installer.exported.warnings : [])}` : ""}
     <div class="result-actions">
       <button class="pill pill-primary" type="button" data-action="installer-reveal">Reveal installer</button>
+      ${standaloneExportButtonHtml()}
       <button class="pill" type="button" data-action="installer-reset">Create another</button>
       <button class="pill" type="button" data-action="installer-done">Done</button>
     </div>
@@ -514,14 +583,25 @@ export function onFieldChange(target) {
   if (state.drawer.type === "installer") updateInstallerFormDom();
 }
 
+async function loadIdentity() {
+  const s = state.installer;
+  if (s.identity || s.identityLoading) return;
+  s.identityLoading = true;
+  try {
+    s.identity = await installerIdentity();
+  } catch {
+    s.identity = { signer: "Krat Archiver", keyId: "unavailable", algorithm: "—", keyPath: "" };
+  } finally {
+    s.identityLoading = false;
+  }
+  if (state.drawer.type === "installer" && s.status === "idle") renderDrawer();
+}
+
 export async function prefillFromSelection() {
   const s = state.installer;
   cancelModeJob("installer");
   const items = browser.selectedItems();
   s.items = uniqueItems([], items);
-  if (!s.items.length && state.browser.path) {
-    s.items = [{ path: state.browser.path, kind: inferKind(state.browser.path) }];
-  }
   s.status = "idle";
   s.report = null;
   s.error = null;
@@ -535,6 +615,7 @@ export async function prefillFromSelection() {
     s.installDirName = installDirFromProductName(s.productName || "Krat Installer");
   }
   app.openDrawer("installer");
+  loadIdentity();
   refreshEstimate();
 }
 
@@ -632,6 +713,7 @@ export function resetInstaller() {
   const s = state.installer;
   if (installerBusy()) return;
   s.identity = null;
+  s.identityLoading = false;
   s.items = [];
   s.productName = "";
   s.productVersion = "1.0.0";
@@ -639,9 +721,9 @@ export function resetInstaller() {
   s.installDirName = "";
   s.tier = "fastest";
   s.welcomeTitle = "Welcome";
-  s.welcomeBody = "...";
+  s.welcomeBody = "Thank you for choosing this application. Click Next to continue.";
   s.termsTitle = "Terms and Conditions";
-  s.termsBody = "...";
+  s.termsBody = "Please review and accept these terms before installing.";
   s.termsCheckboxLabel = "I accept the Terms and Conditions";
   s.requireAccept = true;
   s.sideImage = null;
@@ -658,7 +740,10 @@ export function resetInstaller() {
   s.ramForecast = null;
   s.report = null;
   s.error = null;
+  s.exported = null;
+  s.exporting = false;
   installDirUserEdited = false;
+  loadIdentity();
   if (state.drawer.type === "installer") {
     renderDrawer();
     refreshEstimate();
@@ -782,8 +867,42 @@ export const actions = {
     const path = await pickInstaller();
     if (path) await openPackage(path);
   },
+  "installer-export": async () => {
+    const s = state.installer;
+    if (s.status !== "done" || !s.report || s.exporting) return;
+    const ext = standaloneExportExt();
+    if (!ext) return;
+    const base = (s.report.output || "Krat_Installer").replace(/\.kratinst$/i, "");
+    const output = await pickSave(`${base}_Installer.${ext}`, ext, dirname(s.report.output || state.browser.path || ""));
+    if (!output) return;
+    s.exporting = true;
+    s.exported = null;
+    if (state.drawer.type === "installer") renderDrawer();
+    try {
+      const result = await exportInstaller(s.report.output, output);
+      s.exported = result;
+      showToastLocal(`Standalone .${ext} exported${result && result.signed ? " and signed" : " (unsigned/ad-hoc)"}.`);
+    } catch (err) {
+      showToastLocal(errorMessage(err));
+    } finally {
+      s.exporting = false;
+      if (state.drawer.type === "installer") renderDrawer();
+    }
+  },
   "installer-open-dialog": async () => {
     await actions["installer-open"]();
+  },
+
+  "installer-run-next": () => runNext(),
+  "installer-run-back": () => runBack(),
+  "installer-run-pick-dest": () => runPickDest(),
+  "installer-run-install": () => runInstall(),
+  "installer-run-cancel": () => runCancel(),
+  "installer-run-reveal": () => runReveal(),
+  "installer-run-done": () => runDone(),
+  "installer-run-retry": () => runRetry(),
+  "installer-run-close": () => {
+    if (state.installerRun.step !== "installing") closeRunModal();
   },
 };
 
@@ -801,6 +920,34 @@ function showToastLocal(message) {
 let runRestoreFocus = null;
 let runRenderTimer = null;
 
+function manifestOf(info) {
+  return (info && info.package && info.package.manifest) || {};
+}
+
+function normalizeOpenInfo(raw) {
+  const pkg = (raw && raw.package) || {};
+  const manifest = pkg.manifest || {};
+  const verification = pkg.verification || (raw && raw.verification) || manifest.verification || {};
+  const sideImageDataUrl =
+    pkg.sideImageDataUrl || pkg.side_image_data_url || (raw && (raw.sideImageDataUrl || raw.side_image_data_url)) || null;
+  const defaultDestination =
+    (raw && (raw.defaultDestination || raw.default_destination)) || "";
+  return {
+    ...(raw || {}),
+    defaultDestination,
+    verification,
+    sideImageDataUrl,
+    package: {
+      ...pkg,
+      packagePath: pkg.packagePath || pkg.package_path || "",
+      packageSize: pkg.packageSize ?? pkg.package_size ?? 0,
+      manifest,
+      verification,
+      sideImageDataUrl,
+    },
+  };
+}
+
 function runBlocker() {
   const run = state.installerRun;
   if (!run.info) return "Reading the package…";
@@ -816,14 +963,14 @@ function runSignatureBadge(run) {
     return `<span class="run-badge run-badge-ok"><span class="run-badge-mark" aria-hidden="true">✓</span>Signed by ${esc(verification.signer || "Krat Archiver")} · verified</span>`;
   }
   if (verified && !trusted) {
-    return `<span class="run-badge run-badge-warn"><span class="run-badge-mark" aria-hidden="true">!</span>Signed but not trusted: ${esc(verification.trust_detail || "")}</span>`;
+    return `<span class="run-badge run-badge-warn"><span class="run-badge-mark" aria-hidden="true">!</span>Signed but not trusted: ${esc(verification.trustDetail || "")}</span>`;
   }
   return `<span class="run-badge run-badge-warn"><span class="run-badge-mark" aria-hidden="true">!</span>Unverified signature</span>`;
 }
 
 function runSidebarHtml(run) {
   const info = run.info;
-  const sideImage = (info && info.side_image_data_url) || null;
+  const sideImage = (info && (info.sideImageDataUrl || info.side_image_data_url)) || null;
   if (sideImage) {
     return `<div class="run-sidebar"><img class="run-side-image" src="${esc(sideImage)}" alt=""></div>`;
   }
@@ -832,11 +979,11 @@ function runSidebarHtml(run) {
 
 function runWelcomeHtml(run) {
   const info = run.info;
-  const manifest = (info && info.package) || {};
+  const manifest = manifestOf(info);
   const welcome = (manifest && manifest.welcome) || {};
-  const signing = (manifest && manifest.signing) || {};
-  const verified = Boolean(signing.verified);
-  const product = `${esc(manifest.product_name || "")}${esc(manifest.product_version) ? ` v${esc(manifest.product_version)}` : ""}`;
+  const verification = (info && info.verification) || (manifest && manifest.signing) || {};
+  const verified = Boolean(verification.verified);
+  const product = `${esc(manifest.productName || "")}${esc(manifest.productVersion) ? ` v${esc(manifest.productVersion)}` : ""}`;
   const publisher = esc(manifest.publisher || "");
   return `
     <button class="icon-btn run-close" type="button" data-action="installer-run-close" aria-label="Close installer">×</button>
@@ -849,7 +996,7 @@ function runWelcomeHtml(run) {
     <div class="run-welcome-body">${esc(welcome.body || "")}</div>
     <div class="run-meta">
       <span class="run-meta-item">${runSignatureBadge(run)}</span>
-      <span class="run-meta-item"><strong>Package</strong> ${esc(formatBytes(info && info.package && info.package.package_size || 0))}</span>
+      <span class="run-meta-item"><strong>Package</strong> ${esc(formatBytes((info && info.package && info.package.packageSize) || 0))}</span>
     </div>
     <div class="run-actions">
       <button class="pill pill-primary" type="button" data-action="installer-run-next"${!verified ? " disabled" : ""}>Next</button>
@@ -859,9 +1006,9 @@ function runWelcomeHtml(run) {
 
 function runTermsHtml(run) {
   const info = run.info;
-  const manifest = (info && info.package) || {};
+  const manifest = manifestOf(info);
   const terms = (manifest && manifest.terms) || {};
-  const requireAccept = Boolean(terms.require_accept);
+  const requireAccept = Boolean(terms.requireAccept);
   return `
     <button class="icon-btn run-close" type="button" data-action="installer-run-back" aria-label="Back">‹</button>
     <p class="eyebrow run-eyebrow">{ Terms }</p>
@@ -869,7 +1016,7 @@ function runTermsHtml(run) {
     <div class="run-terms-scroll">${esc(terms.body || "")}</div>
     <div class="check-row">
       <input type="checkbox" id="installer-run-accept"${run.accepted ? " checked" : ""}${requireAccept ? "" : " hidden"}>
-      <label for="installer-run-accept">${esc(terms.checkbox_label || "I accept the terms and conditions")}</label>
+      <label for="installer-run-accept">${esc(terms.checkboxLabel || "I accept the terms and conditions")}</label>
     </div>
     ${requireAccept ? `<p class="field-hint">Accept the terms to continue.</p>` : ""}
     <div class="run-actions">
@@ -883,7 +1030,7 @@ function runDestinationHtml(run) {
   return `
     <button class="icon-btn run-close" type="button" data-action="installer-run-back" aria-label="Back">‹</button>
     <p class="eyebrow run-eyebrow">{ Destination }</p>
-    <h2 class="run-title">Install ${esc((run.info && run.info.package && run.info.package.product_name) || "product")}</h2>
+    <h2 class="run-title">Install ${esc((manifestOf(run.info).productName) || "product")}</h2>
     <div class="field-block">
       <label class="field-label" for="installer-run-destination">Install to</label>
       <div class="input-row">
@@ -903,7 +1050,7 @@ function runInstallingHtml(run) {
   return `
     <button class="icon-btn run-close" type="button" data-action="installer-run-cancel" aria-label="Cancel installation">×</button>
     <p class="eyebrow run-eyebrow">{ Installing }</p>
-    <h2 class="run-title">Installing ${esc((run.info && run.info.package && run.info.package.product_name) || "product")}</h2>
+    <h2 class="run-title">Installing ${esc((manifestOf(run.info).productName) || "product")}</h2>
     ${progressPanelHtml({
       mode: "installer-run",
       kicker: "Extracting files",
@@ -917,7 +1064,7 @@ function runInstallingHtml(run) {
 function runDoneHtml(run) {
   const report = run.report || {};
   return `
-    <button class="icon-btn run-close" type="button" data-action="installer-run-done" aria-label="Done">×</button>
+    <button class="icon-btn run-close" type="button" data-action="installer-run-close" aria-label="Close">×</button>
     <p class="eyebrow run-eyebrow">{ Installed }</p>
     <h2 class="run-title">Installation complete</h2>
     <p class="result-line">${esc(report.productName || "")} v${esc(report.productVersion || "")} by ${esc(report.publisher || "")}</p>
@@ -1026,10 +1173,11 @@ export async function openPackage(path) {
   if (modal) modal.hidden = false;
   app.updateChrome();
   try {
-    const info = await openInstaller(path);
+    const rawInfo = await openInstaller(path);
     if (run.path !== path) return;
+    const info = normalizeOpenInfo(rawInfo);
     run.info = info;
-    run.destination = info && info.default_destination ? info.default_destination : "";
+    run.destination = info.defaultDestination || "";
     run.step = "welcome";
   } catch (err) {
     run.step = "error";
@@ -1055,11 +1203,10 @@ export async function runNext() {
   const run = state.installerRun;
   if (run.step === "loading") return;
   if (run.step === "welcome") {
-    const manifest = (run.info && run.info.package) || {};
-    const terms = (manifest && manifest.terms) || {};
-    if (Boolean(terms.require_accept) && !run.accepted) return;
     run.step = "terms";
   } else if (run.step === "terms") {
+    const terms = (manifestOf(run.info) || {}).terms || {};
+    if (Boolean(terms.requireAccept) && !run.accepted) return;
     run.step = "destination";
   } else if (run.step === "destination") {
     if (!run.destination || !run.destination.trim()) return;
@@ -1082,7 +1229,8 @@ export async function runPickDest() {
   const run = state.installerRun;
   const path = await pickFolder((run.destination && dirname(run.destination)) || (state.browser.path || null));
   if (path) {
-    const name = run.info && run.info.package && run.info.package.product_name ? basename(stripInstallerName(run.info.package.product_name)) : "installation";
+    const productName = manifestOf(run.info).productName;
+    const name = productName ? basename(stripInstallerName(productName)) : "installation";
     run.destination = joinPath(path, name);
     renderRunModal();
   }
@@ -1106,9 +1254,12 @@ export async function runInstall() {
   renderRunModal();
   app.updateChrome();
   try {
-    const report = await installInstaller(path, run.destination || "", true, jobId);
+    const manifest = manifestOf(run.info);
+    const requireAccept = Boolean(manifest && manifest.terms && manifest.terms.requireAccept);
+    const acceptTerms = !requireAccept || Boolean(run.accepted);
+    const rawReport = await installInstaller(path, run.destination || "", acceptTerms, jobId);
     if (run.jobId !== jobId) return;
-    run.report = report;
+    run.report = normalizeInstallReport(rawReport, manifest, run.destination);
     run.step = "done";
   } catch (err) {
     if (run.jobId !== jobId) return;

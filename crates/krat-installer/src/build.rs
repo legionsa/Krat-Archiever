@@ -17,7 +17,9 @@ use crate::model::{
     TermsPage, WelcomePage,
 };
 use crate::package::{emit_progress, write_package};
-use crate::sign::{verify_manifest_signature, SignatureVerification, SigningIdentity, SigningIdentityInfo};
+use crate::sign::{
+    verify_manifest_signature, SignatureVerification, SigningIdentity, SigningIdentityInfo,
+};
 
 #[derive(Debug, Clone)]
 pub struct SideImageInput {
@@ -150,7 +152,11 @@ pub fn estimate_installer(sources: &[PathBuf]) -> Result<InstallerEstimateReport
             Some(estimate) => {
                 let adjusted =
                     (estimate.estimated_bytes as f64 * tier.estimate_factor()).round() as u64;
-                (adjusted.max(1), estimate.compress_ram_mb, estimate.extract_ram_mb)
+                (
+                    adjusted.max(1),
+                    estimate.compress_ram_mb,
+                    estimate.extract_ram_mb,
+                )
             }
             None => (report.total_bytes.max(1), 0.0, 0.0),
         };
@@ -214,7 +220,9 @@ pub fn build_installer(
 
     let collection = collect_sources(&request.sources, &request.output)?;
     if collection.entries.is_empty() {
-        return Err(InstallerError::input("the selected sources contain nothing"));
+        return Err(InstallerError::input(
+            "the selected sources contain nothing",
+        ));
     }
     let side_image: Option<SideImageMeta> = match &request.side_image {
         Some(input) => Some(make_side_image_meta(input.mime.as_deref(), &input.bytes)?),
@@ -247,8 +255,11 @@ pub fn build_installer(
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let (payload_path, payload_file) =
-        unique_temp_in(output_parent, "krat-installer-payload", Some(request.tier.extension()))?;
+    let (payload_path, payload_file) = unique_temp_in(
+        output_parent,
+        "krat-installer-payload",
+        Some(request.tier.extension()),
+    )?;
     drop(payload_file);
     fs::remove_file(&payload_path)?;
     let _payload_guard = TempGuard::new(payload_path.clone());
