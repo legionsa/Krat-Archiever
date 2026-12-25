@@ -115,7 +115,7 @@ See [`../update.json`](../update.json). Fields:
 ### Update flow
 
 1. **Check:** Help → Check for Updates… (or automatic on launch when “Automatically check for updates on launch” is enabled in Preferences) fetches the manifest over HTTPS with a short timeout and 256 KiB response cap, compares versions and selects the asset for the current OS (`linux-appimage` preferred over `linux-deb`).
-2. **Download:** Download update streams the asset with progress/ETA/cancel into `Downloads/Krat Updates` with a `0600` temp file, enforces the size limit, hashes with SHA-256, deletes on mismatch, and only then renames into place.
+2. **Download:** Download update streams the asset with progress/ETA/cancel into `Krat’s application-data `updates/` folder` with a `0600` temp file, enforces the size limit, hashes with SHA-256, deletes on mismatch, and only then renames into place.
 3. **Install:** Open installer launches only a validated archive inside Krat’s own update folder (`.dmg/.pkg/.exe/.msi/.AppImage/.deb`). Krat never replaces its own binary silently; the OS installer handles the final step.
 
 ### Releasing a new version

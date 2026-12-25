@@ -5,7 +5,7 @@ let ramTimer = null;
 
 export function progressPct(progress) {
   if (!progress) return 0;
-  if (/complete|archive written|verified|checksummed/i.test(progress.stage || "")) return 100;
+  if (/complete|archive written|verified|checksummed|signed and ready|installation complete|installed/i.test(progress.stage || "")) return 100;
   if (!progress.bytes_total) return 0;
   return Math.max(0, Math.min(100, Math.floor((progress.bytes_done / progress.bytes_total) * 100)));
 }
@@ -122,7 +122,7 @@ export function onProgressEvent(payload) {
   if (!mode) return;
   if (!state[mode] || state[mode].jobId !== payload.job_id) return;
   state[mode].lastProgress = payload;
-  if (state.drawer.type === mode) updateProgressUI(mode, payload);
+  updateProgressUI(mode, payload);
 }
 
 async function pollRamOnce() {
@@ -130,7 +130,7 @@ async function pollRamOnce() {
     const bytes = await invoke("process_memory");
     state.ramRss = Number(bytes) || 0;
     for (const mode of state.jobModes.values()) {
-      if (state.drawer.type === mode) updateRamGauge(mode);
+      updateRamGauge(mode);
     }
   } catch {
     /* memory reading is best effort */

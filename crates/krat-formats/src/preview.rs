@@ -1,9 +1,14 @@
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::split;
-use krat_core::{Format, KgbFlavor, KratError, Result};
+use krat_core::{
+    sanitize_entry_path, CancelToken, ConflictPolicy, ExtractOptions, Format, KratError,
+    OpenOptions, ProgressSink, Result, SecurityLimits,
+};
 use serde::Serialize;
 use sevenz_rust2::{ArchiveReader, EntryDecision, Password};
 
@@ -18,8 +23,7 @@ pub struct PreviewData {
 
 fn unsupported() -> KratError {
     KratError::UnsupportedFeature(
-        "Quick Look preview is available for ZIP entries and non-solid 7z/RAR archives only."
-            .into(),
+        "Quick Look preview is available for ZIP, 7z, RAR, KGB and ZPAQ archives.".into(),
     )
 }
 
@@ -51,19 +55,15 @@ fn preview_entry_raw(
         Format::Zip => preview_zip(path, password, entry_name, max_bytes),
         Format::SevenZip => preview_7z(path, password, entry_name, max_bytes),
         Format::Rar => preview_rar(path, password, entry_name, max_bytes),
-        Format::Kgb if detection.kgb_flavor == Some(KgbFlavor::Krat) => {
-            Err(KratError::UnsupportedFeature(
-                "Quick Look preview is available for ZIP entries and non-solid 7z/RAR archives only. KGB is a solid stream.".into(),
-            ))
-        }
-        Format::Kgb => Err(KratError::UnsupportedFeature(
-            "Legacy KGB is a solid PAQ6 stream. Quick Look preview is available for ZIP entries and non-solid 7z/RAR archives only.".into(),
-        )),
+        Format::Kgb | Format::Zpaq => preview_by_extraction(path, password, entry_name, max_bytes),
+        #[allow(unreachable_patterns)]
         _ => Err(unsupported()),
     }
 }
 
 const RAR_PREVIEW_STOP: &str = "krat rar preview cap reached";
+const RAR_DECODE_STOP: &str = "krat rar decode cap reached";
+const RAR_DECODE_LIMIT: u64 = 256 * 1024 * 1024;
 
 struct RarPreviewSink<'a> {
     entry_name: &'a str,
@@ -72,8 +72,11 @@ struct RarPreviewSink<'a> {
     found: bool,
     size: u64,
     stopped: bool,
+    too_far: bool,
     is_link: bool,
     is_dir: bool,
+    abort_after_target: bool,
+    decoded: u64,
 }
 
 impl<'a> rarchive::Sink for RarPreviewSink<'a> {
@@ -85,11 +88,18 @@ impl<'a> rarchive::Sink for RarPreviewSink<'a> {
             self.is_dir = entry.is_dir;
             return Ok(true);
         }
-        Ok(false)
+        Ok(self.abort_after_target)
     }
 
     fn data(&mut self, bytes: &[u8]) -> io::Result<()> {
         if !self.found {
+            if self.abort_after_target {
+                self.decoded = self.decoded.saturating_add(bytes.len() as u64);
+                if self.decoded > RAR_DECODE_LIMIT {
+                    self.too_far = true;
+                    return Err(io::Error::other(RAR_DECODE_STOP));
+                }
+            }
             return Ok(());
         }
         let remaining = self.max_bytes.saturating_sub(self.out.len());
@@ -101,10 +111,22 @@ impl<'a> rarchive::Sink for RarPreviewSink<'a> {
             self.stopped = true;
             return Err(io::Error::other(RAR_PREVIEW_STOP));
         }
+        if self.abort_after_target && self.out.len() as u64 >= self.size {
+            self.stopped = true;
+            return Err(io::Error::other(RAR_PREVIEW_STOP));
+        }
         Ok(())
     }
 
-    fn end(&mut self, _: &rarchive::Entry) -> io::Result<()> {
+    fn end(&mut self, entry: &rarchive::Entry) -> io::Result<()> {
+        if self.abort_after_target
+            && entry.name == self.entry_name
+            && self.found
+            && self.out.len() as u64 >= self.size
+        {
+            self.stopped = true;
+            return Err(io::Error::other(RAR_PREVIEW_STOP));
+        }
         Ok(())
     }
 }
@@ -118,9 +140,23 @@ fn preview_rar(
     let password = password.filter(|p| !p.is_empty());
     let archive =
         rarchive::Archive::open_with_password(path, password).map_err(crate::rar::map_rar_error)?;
-    if archive.is_solid() {
-        return Err(KratError::UnsupportedFeature(
-            "Quick Look preview is available for non-solid RAR archives only. This archive is a solid block.".into(),
+    let target = archive
+        .entries()
+        .iter()
+        .find(|entry| entry.name == entry_name);
+    let Some(target) = target else {
+        return Err(KratError::InvalidArchive(format!(
+            "entry '{entry_name}' was not found in the archive"
+        )));
+    };
+    if target.is_dir {
+        return Err(KratError::InvalidArchive(
+            "folders cannot be previewed".into(),
+        ));
+    }
+    if target.is_link {
+        return Err(KratError::InvalidArchive(
+            "symbolic links cannot be previewed".into(),
         ));
     }
     if let Some((entry, why)) = archive.unsupported() {
@@ -134,6 +170,7 @@ fn preview_rar(
     archive
         .verify_password()
         .map_err(crate::rar::map_rar_error)?;
+    let solid = archive.is_solid();
     let mut sink = RarPreviewSink {
         entry_name,
         max_bytes,
@@ -141,10 +178,18 @@ fn preview_rar(
         found: false,
         size: 0,
         stopped: false,
+        too_far: false,
         is_link: false,
         is_dir: false,
+        abort_after_target: solid,
+        decoded: 0,
     };
     let result = archive.extract(&mut sink);
+    if sink.too_far {
+        return Err(KratError::UnsupportedFeature(format!(
+            "solid RAR entry '{entry_name}' is too far into the archive (exceeded 256 MiB decoded before it)"
+        )));
+    }
     if !(sink.stopped && result.is_err()) {
         result.map_err(crate::rar::map_rar_error)?;
     }
@@ -226,6 +271,124 @@ fn preview_zip(
     Ok(build_preview(&out, size, truncated))
 }
 
+const SEVENZ_SOLID_PREVIEW_STOP: &str = "krat 7z solid decode cap reached";
+const SEVENZ_SOLID_DECODE_LIMIT: u64 = 256 * 1024 * 1024;
+const PREVIEW_TEMP_SLACK: u64 = 1024 * 1024;
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new() -> Result<Self> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "krat-preview-{}-{}-{}",
+            std::process::id(),
+            stamp,
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o700));
+        }
+        Ok(Self { path })
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn preview_by_extraction(
+    path: &Path,
+    password: Option<&str>,
+    entry_name: &str,
+    max_bytes: usize,
+) -> Result<PreviewData> {
+    let mut reader = crate::open_archive(
+        path,
+        OpenOptions::with_password(password.map(|p| p.to_string())),
+    )?;
+    let info = reader.info().clone();
+    let target = info
+        .entries
+        .iter()
+        .find(|entry| entry.path == entry_name)
+        .ok_or_else(|| {
+            KratError::InvalidArchive(format!("entry '{entry_name}' was not found in the archive"))
+        })?;
+    if target.is_dir {
+        return Err(KratError::InvalidArchive(
+            "folders cannot be previewed".into(),
+        ));
+    }
+    if target.is_symlink {
+        return Err(KratError::InvalidArchive(
+            "symbolic links cannot be previewed".into(),
+        ));
+    }
+    if !target.supported {
+        let reason = target
+            .unsupported_reason
+            .as_deref()
+            .unwrap_or("unsupported format");
+        return Err(KratError::UnsupportedFeature(format!(
+            "entry '{entry_name}' cannot be previewed: {reason}"
+        )));
+    }
+
+    let temp = TempDir::new()?;
+    let cap = max_bytes as u64;
+    let limits = SecurityLimits {
+        max_total_bytes: info.total_size.max(cap + PREVIEW_TEMP_SLACK),
+        max_entry_bytes: cap + PREVIEW_TEMP_SLACK,
+        max_entries: info.entries.len().max(1),
+        max_compression_ratio: 0,
+        ratio_grace_bytes: 0,
+        allow_symlinks: false,
+    };
+    let options = ExtractOptions {
+        dest: temp.path.clone(),
+        selection: Some(vec![entry_name.to_string()]),
+        overwrite: true,
+        conflict: ConflictPolicy::Overwrite,
+        limits,
+    };
+    reader.extract(&options, &ProgressSink::none(), &CancelToken::new())?;
+    let relative = sanitize_entry_path(entry_name).map_err(|err| match err {
+        KratError::UnsafePath(message) => KratError::InvalidArchive(format!(
+            "entry '{entry_name}' is not previewable: {message}"
+        )),
+        other => other,
+    })?;
+    let mut file = File::open(temp.path.join(relative)).map_err(|err| {
+        KratError::InvalidArchive(format!("extracted entry '{entry_name}' is missing: {err}"))
+    })?;
+    let mut out = Vec::with_capacity(max_bytes.min(64 * 1024));
+    let mut buf = [0u8; 64 * 1024];
+    let mut remaining = max_bytes as u64;
+    while remaining > 0 {
+        let want = remaining.min(buf.len() as u64) as usize;
+        let n = file.read(&mut buf[..want]).map_err(KratError::Io)?;
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n]);
+        remaining -= n as u64;
+    }
+    let truncated = target.size > out.len() as u64;
+    Ok(build_preview(&out, target.size, truncated))
+}
+
 fn preview_7z(
     path: &Path,
     password: Option<&str>,
@@ -236,15 +399,33 @@ fn preview_7z(
     let password_supplied = !password.is_empty();
     let mut reader = ArchiveReader::open(path, Password::from(password))
         .map_err(|err| crate::sevenz::map_open_7z(err, password_supplied))?;
-    if reader.archive().is_solid {
-        return Err(KratError::UnsupportedFeature(
-            "Quick Look preview is available for non-solid 7z archives only. This archive is one solid block.".into(),
+    let mut target_exists = false;
+    let mut target_is_directory = false;
+    for file in reader.archive().files.iter() {
+        if file.name == entry_name {
+            if file.is_directory {
+                target_is_directory = true;
+            } else {
+                target_exists = true;
+            }
+        }
+    }
+    if target_is_directory && !target_exists {
+        return Err(KratError::InvalidArchive(
+            "folders cannot be previewed".into(),
         ));
     }
+    if !target_exists {
+        return Err(KratError::InvalidArchive(format!(
+            "entry '{entry_name}' was not found in the archive"
+        )));
+    }
+    let solid = reader.archive().is_solid;
     let mut out = Vec::new();
     let mut found = false;
     let mut size = 0u64;
     let mut read_error: Option<KratError> = None;
+    let mut skipped = 0u64;
     let iteration = reader.for_each_entries_with_decision(|entry, data| {
         if !found && entry.name == entry_name && !entry.is_directory {
             found = true;
@@ -263,12 +444,39 @@ fn preview_7z(
             }
             return Ok(EntryDecision::Stop);
         }
+        if solid {
+            let mut buf = [0u8; 64 * 1024];
+            loop {
+                match data.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        skipped = skipped.saturating_add(n as u64);
+                        if skipped > SEVENZ_SOLID_DECODE_LIMIT {
+                            return Err(sevenz_rust2::Error::Other(
+                                SEVENZ_SOLID_PREVIEW_STOP.into(),
+                            ));
+                        }
+                    }
+                    Err(err) => {
+                        read_error = Some(KratError::Io(err));
+                        return Err(sevenz_rust2::Error::Other("krat preview stop".into()));
+                    }
+                }
+            }
+        }
         Ok(EntryDecision::Continue)
     });
     if let Some(err) = read_error {
         return Err(err);
     }
     if let Err(err) = iteration {
+        if let sevenz_rust2::Error::Other(message) = &err {
+            if message == SEVENZ_SOLID_PREVIEW_STOP {
+                return Err(KratError::UnsupportedFeature(format!(
+                    "solid 7z entry '{entry_name}' is too far into the archive (exceeded 256 MiB decoded before it)"
+                )));
+            }
+        }
         return Err(match err {
             sevenz_rust2::Error::ChecksumVerificationFailed
             | sevenz_rust2::Error::NextHeaderCrcMismatch

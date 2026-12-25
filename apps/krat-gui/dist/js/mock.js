@@ -1,6 +1,7 @@
 import { state, PRESETS, FORMAT_LABEL, mockEmit, basename, showToast } from "./util.js";
 
 const mockJobs = new Map();
+const mockInstallerPackages = new Map();
 const MOCK_UI_KEY = "krat-mock-ui-state";
 let mockFinderInstalled = true;
 
@@ -82,6 +83,33 @@ function resourceEstimateSync(format, level) {
 }
 
 const BASE_TIME = Math.floor(Date.UTC(2026, 11, 20, 10, 0, 0) / 1000);
+
+const TINY_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1ZkAAAAASUVORK5CYII=";
+const TINY_PNG_DATA_URL = `data:image/png;base64,${TINY_PNG_BASE64}`;
+const TINY_PNG_SHA256 = "b".repeat(64);
+
+const TIER_SPECS = [
+  { id: "fastest", label: "Fastest", tagline: "Store · no compression · instant packing", ratio: 1.0, packSpeed: "Instant", installSpeed: "Instant", compressRamMb: 8, extractRamMb: 8 },
+  { id: "quick", label: "Quick", tagline: "Light deflate · fast packing and unpacking", ratio: 0.88, packSpeed: "Fast", installSpeed: "Fast", compressRamMb: 16, extractRamMb: 8 },
+  { id: "balanced", label: "Balanced", tagline: "Solid LZMA2 · the everyday sweet spot", ratio: 0.6, packSpeed: "Minutes per GB", installSpeed: "Fast", compressRamMb: 96, extractRamMb: 32 },
+  { id: "small", label: "Small", tagline: "Higher compression · smaller download", ratio: 0.4, packSpeed: "Slow", installSpeed: "Minutes per GB", compressRamMb: 192, extractRamMb: 64 },
+  { id: "smallest", label: "Smallest", tagline: "Maximum compression · slowest packing", ratio: 0.28, packSpeed: "Very slow", installSpeed: "Slow", compressRamMb: 384, extractRamMb: 128 },
+];
+
+function mockFsSize(path) {
+  const entry = mockFs[path];
+  if (!entry) return { total: 0, files: 0, dirs: 0 };
+  let total = entry.files.reduce((sum, [, size]) => sum + size, 0);
+  let files = entry.files.length;
+  let dirs = entry.dirs.length;
+  for (const dir of entry.dirs) {
+    const sub = mockFsSize(`${path}/${dir}`);
+    total += sub.total;
+    files += sub.files;
+    dirs += sub.dirs;
+  }
+  return { total, files, dirs };
+}
 
 const mockFs = {
   "/Users/you": {
@@ -393,7 +421,9 @@ async function mockCreate(jobId, request) {
         ? "LZMA2"
         : preset.id === "extreme"
           ? "ZPAQ"
-          : `PAQ6 lineage -m${request.level == null ? 3 : request.level}`;
+          : preset.id === "rar"
+            ? "RAR external CLI"
+            : `PAQ6 lineage -m${request.level == null ? 3 : request.level}`;
   const stages = [
     { stage: "Checksumming inputs", from: 0, to: 0.08, ms: 220 },
     {
@@ -476,7 +506,7 @@ function mockUpdateAsset(version) {
 function mockCheckForUpdates() {
   const params = new URLSearchParams(window.location.search);
   const simulate = params.get("update") === "1" || params.get("update") === "true";
-  const currentVersion = "0.2.0";
+  const currentVersion = "0.2.1";
   const latestVersion = simulate ? "0.3.0" : currentVersion;
   return {
     currentVersion,
@@ -539,7 +569,7 @@ async function mockDownloadUpdate(jobId, request) {
     message: null,
   });
   return {
-    path: `/Users/you/Downloads/Krat Updates/${filename}`,
+    path: `/Users/you/Library/Application Support/dev.krat.archiver/updates/${filename}`,
     filename,
     size: total,
     sha256: String(request.sha256 || "a".repeat(64)),
@@ -806,10 +836,298 @@ function mockDiagnose(args) {
   };
 }
 
+function buildOpenResult(request, report, path) {
+  const manifest = {
+    schema: "krat-installer/v1",
+    productName: request.productName || "Demo App",
+    productVersion: request.productVersion || "1.0.0",
+    publisher: request.publisher || "Krat Demo",
+    installDirName: request.installDirName || "Demo App",
+    tier: request.tier || "balanced",
+    payloadFormat: "krat-payload/v1",
+    payloadSize: report.payloadSize || 0,
+    payloadFileCount: report.payloadFileCount || 0,
+    payloadTotalBytes: report.payloadTotalBytes || 0,
+    welcome: { title: request.welcomeTitle || "Welcome", body: request.welcomeBody || "..." },
+    terms: {
+      title: request.termsTitle || "Terms and Conditions",
+      body: request.termsBody || "...",
+      checkboxLabel: request.termsCheckboxLabel || "I accept the Terms and Conditions",
+      requireAccept: Boolean(request.requireAccept),
+    },
+    sideImage: request.sideImageBase64 ? { mime: request.sideImageMime || "image/png", size: request.sideImageBase64.length } : null,
+    signing: {
+      signer: "Krat Archiver",
+      keyId: "krat-archiver-01",
+      algorithm: "Ed25519",
+      signedAtUnix: Math.floor(Date.now() / 1000),
+    },
+    scan: report.scan || null,
+    createdAtUnix: Math.floor(Date.now() / 1000),
+  };
+  const defaultDestination = `/Users/you/Applications/${manifest.installDirName}`;
+  return {
+    package: { packagePath: path, packageSize: report.packageSize || 0, manifest, signing: manifest.signing, scan: manifest.scan, createdAtUnix: manifest.createdAtUnix },
+    verification: { verified: true, signer: "Krat Archiver", keyId: "krat-archiver-01", publicKey: "e".repeat(64), signedAtUnix: manifest.signing.signedAtUnix, trusted: true, trustDetail: "Signed by Krat Archiver developer identity" },
+    sideImageDataUrl: null,
+    defaultDestination: defaultDestination,
+  };
+}
+
+async function mockInstallerBuild(jobId, request) {
+  const job = { cancelled: false };
+  mockJobs.set(jobId, job);
+  const sources = request.sources || [];
+  let totalBytes = 0;
+  let files = 0;
+  for (const source of sources) {
+    const size = mockFsSize(source);
+    totalBytes += size.total;
+    files += size.files;
+  }
+  if (!totalBytes) {
+    totalBytes = 486000000;
+    files = 96;
+  }
+  const tier = request.tier || "balanced";
+  const spec = TIER_SPECS.find((item) => item.id === tier) || TIER_SPECS[2];
+  const ratio = spec.ratio;
+  const payloadSize = Math.round(totalBytes * ratio);
+  const speedMap = { fastest: 400 * 1024 * 1024, quick: 120 * 1024 * 1024, balanced: 34 * 1024 * 1024, small: 8 * 1024 * 1024, smallest: 2 * 1024 * 1024 };
+  const speed = speedMap[tier] || 30 * 1024 * 1024;
+  const stages = [
+    { stage: "Reading signing identity", from: 0, to: 0.06, ms: 150 },
+    { stage: "Scanning sources with cloud antivirus", from: 0.06, to: 0.22, ms: 400 },
+    { stage: `Compressing payload (${spec.label})`, from: 0.22, to: 0.9, ms: 900 },
+    { stage: "Signing and sealing installer", from: 0.9, to: 1, ms: 150 },
+  ];
+  for (const stageInfo of stages) {
+    const steps = 6;
+    for (let i = 0; i <= steps; i += 1) {
+      if (job.cancelled) {
+        mockJobs.delete(jobId);
+        throw "operation cancelled";
+      }
+      const frac = stageInfo.from + (stageInfo.to - stageInfo.from) * (i / steps);
+      mockEmit("krat://progress", {
+        job_id: jobId,
+        kind: "installer",
+        stage: stageInfo.stage,
+        current_path: sources[0] ? basename(sources[0]) : null,
+        bytes_done: Math.round(totalBytes * frac),
+        bytes_total: totalBytes,
+        files_done: Math.round(files * frac),
+        files_total: files,
+        throughput_bps: speed,
+        eta_secs: Math.max(0, (totalBytes - Math.round(totalBytes * frac)) / Math.max(1, speed)),
+        elapsed_secs: 0.1 + frac * 1.6,
+        message: null,
+      });
+      await sleep(stageInfo.ms / steps);
+    }
+  }
+  if (job.cancelled) {
+    mockJobs.delete(jobId);
+    throw "operation cancelled";
+  }
+  mockJobs.delete(jobId);
+  mockEmit("krat://progress", {
+    job_id: jobId,
+    kind: "installer",
+    stage: "Signed and ready",
+    bytes_done: totalBytes,
+    bytes_total: totalBytes,
+    files_done: files,
+    files_total: files,
+    throughput_bps: speed,
+    eta_secs: 0,
+    elapsed_secs: 1.6,
+    message: null,
+  });
+  const output = request.output || "/Users/you/Desktop/Krat Installer.kratinst";
+  const report = {
+    output,
+    packageSize: payloadSize + 4096,
+    payloadSize,
+    payloadSha256: "d".repeat(64),
+    payloadFileCount: files,
+    payloadTotalBytes: totalBytes,
+    tier,
+    compressionLabel: spec.label,
+    scan: {
+      provider: "VirusTotal",
+      filesScanned: files,
+      clean: files,
+      unknown: 0,
+      malicious: 0,
+      suspicious: 0,
+      uploaded: request.uploadUnknown ? Math.min(files, 2) : 0,
+      warnings: request.skipCloudScan ? ["Cloud scan skipped"] : [],
+      scannedAtUnix: Math.floor(Date.now() / 1000),
+    },
+    verification: {
+      verified: true,
+      signer: "Krat Archiver",
+      keyId: "krat-archiver-01",
+      publicKey: "e".repeat(64),
+      signedAtUnix: Math.floor(Date.now() / 1000),
+      trusted: true,
+      trustDetail: "Signed by Krat Archiver developer identity",
+    },
+    identity: {
+      signer: "Krat Archiver",
+      keyId: "krat-archiver-01",
+      algorithm: "Ed25519",
+      keyPath: "/Library/Application Support/dev.krat.archiver/identity.pem",
+    },
+    sideImageSize: request.sideImageBase64 ? request.sideImageBase64.length : 0,
+    elapsedMs: 1600,
+    warnings: [],
+  };
+  mockInstallerPackages.set(output, { request, report });
+  return report;
+}
+
+function mockInstallerOpen(path) {
+  const lower = String(path || "").toLowerCase();
+  const stored = lower.endsWith(".kratinst") ? mockInstallerPackages.get(path) : null;
+  if (stored) return buildOpenResult(stored.request, stored.report, path);
+  if (lower.endsWith(".kratinst")) {
+    const request = {
+      sources: [],
+      output: path,
+      productName: "Demo App",
+      productVersion: "1.0.0",
+      publisher: "Krat Demo",
+      installDirName: "Demo App",
+      tier: "balanced",
+      welcomeTitle: "Welcome to Demo App",
+      welcomeBody: "Thank you for installing Demo App. This is a demonstration installer package built with Krat.",
+      termsTitle: "Terms and Conditions",
+      termsBody: "By installing Demo App you agree to the terms and conditions below.",
+      termsCheckboxLabel: "I accept the Terms and Conditions",
+      requireAccept: true,
+      sideImageBase64: null,
+      sideImageMime: null,
+      apiKey: null,
+      uploadUnknown: false,
+      skipCloudScan: false,
+    };
+    const report = {
+      output: path,
+      packageSize: 2400000,
+      payloadSize: 1800000,
+      payloadSha256: "c".repeat(64),
+      payloadFileCount: 12,
+      payloadTotalBytes: 3000000,
+      tier: "balanced",
+      compressionLabel: "LZMA2",
+      scan: {
+        provider: "VirusTotal",
+        filesScanned: 12,
+        clean: 12,
+        unknown: 0,
+        malicious: 0,
+        suspicious: 0,
+        uploaded: 0,
+        warnings: [],
+        scannedAtUnix: Math.floor(Date.now() / 1000),
+      },
+      verification: {
+        verified: true,
+        signer: "Krat Archiver",
+        keyId: "krat-archiver-01",
+        publicKey: "e".repeat(64),
+        signedAtUnix: Math.floor(Date.now() / 1000),
+        trusted: true,
+        trustDetail: "Signed by Krat Archiver developer identity",
+      },
+      sideImageSize: 0,
+      elapsedMs: 900,
+      warnings: [],
+    };
+    return buildOpenResult(request, report, path);
+  }
+  throw `Not a Krat installer package: ${path}`;
+}
+
+async function mockInstallerInstall(jobId, path, destination, acceptTerms) {
+  const job = { cancelled: false };
+  mockJobs.set(jobId, job);
+  const stages = [
+    { stage: "Verifying signature", from: 0, to: 0.15, ms: 150 },
+    { stage: "Preparing destination", from: 0.15, to: 0.25, ms: 100 },
+    { stage: "Extracting files", from: 0.25, to: 0.9, ms: 700 },
+    { stage: "Writing receipt", from: 0.9, to: 1, ms: 100 },
+  ];
+  const files = 12;
+  const bytesTotal = 1800000;
+  const speed = 62 * 1024 * 1024;
+  for (const stageInfo of stages) {
+    const steps = 6;
+    for (let i = 0; i <= steps; i += 1) {
+      if (job.cancelled) {
+        mockJobs.delete(jobId);
+        throw "operation cancelled";
+      }
+      const frac = stageInfo.from + (stageInfo.to - stageInfo.from) * (i / steps);
+      mockEmit("krat://progress", {
+        job_id: jobId,
+        kind: "installer",
+        stage: stageInfo.stage,
+        current_path: "Demo App.app",
+        bytes_done: Math.round(bytesTotal * frac),
+        bytes_total: bytesTotal,
+        files_done: Math.round(files * frac),
+        files_total: files,
+        throughput_bps: speed,
+        eta_secs: Math.max(0, (bytesTotal - Math.round(bytesTotal * frac)) / Math.max(1, speed)),
+        elapsed_secs: 0.1 + frac * 1.05,
+        message: null,
+      });
+      await sleep(stageInfo.ms / steps);
+    }
+  }
+  if (job.cancelled) {
+    mockJobs.delete(jobId);
+    throw "operation cancelled";
+  }
+  mockJobs.delete(jobId);
+  mockEmit("krat://progress", {
+    job_id: jobId,
+    kind: "installer",
+    stage: "Installation complete",
+    bytes_done: bytesTotal,
+    bytes_total: bytesTotal,
+    files_done: files,
+    files_total: files,
+    throughput_bps: speed,
+    eta_secs: 0,
+    elapsed_secs: 1.05,
+    message: null,
+  });
+  return {
+    product_name: "Demo App",
+    product_version: "1.0.0",
+    publisher: "Krat Demo",
+    destination,
+    files_extracted: files,
+    dirs_created: 4,
+    bytes_written: bytesTotal,
+    entries_skipped: 0,
+    payload_sha256: "c".repeat(64),
+    signer: "Krat Archiver",
+    key_id: "krat-archiver-01",
+    trusted: true,
+    receipt_path: `${destination}/.krat-receipt.json`,
+    warnings: [],
+  };
+}
+
 export async function mockInvoke(cmd, args = {}) {
   if (cmd === "get_capabilities") {
     const platform = new URLSearchParams(window.location.search).get("platform") || "web-preview";
-    return { version: "0.2.0", zpaq: true, platform, arch: "demo" };
+    return { version: "0.2.1", zpaq: true, rarCreator: true, platform, arch: "demo", homeDir: "/Users/you" };
   }
   if (cmd === "read_directory") return mockReadDirectory(args.path);
   if (cmd === "pick_files") {
@@ -822,6 +1140,9 @@ export async function mockInvoke(cmd, args = {}) {
   }
   if (cmd === "pick_save") {
     const name = args.defaultName || `archive.${args.extension || "zip"}`;
+    if (args.extension === "kratinst" || /\.kratinst$/i.test(name || "")) {
+      return `/Users/you/Desktop/${name}`;
+    }
     return `/Users/you/backups/${name}`;
   }
   if (cmd === "install_finder_actions") {
@@ -907,5 +1228,60 @@ export async function mockInvoke(cmd, args = {}) {
   }
   if (cmd === "diagnose_file") return mockDiagnose(args);
   if (cmd === "reveal_path") return null;
+  if (cmd === "installer_identity_cmd") {
+    return {
+      signer: "Krat Archiver",
+      keyId: "krat-archiver-01",
+      publicKey: "e".repeat(64),
+      algorithm: "Ed25519",
+      keyPath: "/Library/Application Support/dev.krat.archiver/identity.pem",
+    };
+  }
+  if (cmd === "installer_pick_image_cmd") {
+    return "/Users/you/Desktop/assets/cover.png";
+  }
+  if (cmd === "installer_read_image_cmd") {
+    const path = args.path || "";
+    return {
+      mime: "image/png",
+      base64: TINY_PNG_BASE64,
+      sha256: TINY_PNG_SHA256,
+      size: TINY_PNG_BASE64.length * 3 / 4,
+      dataUrl: TINY_PNG_DATA_URL,
+      name: basename(path) || "image.png",
+    };
+  }
+  if (cmd === "installer_estimate_cmd") {
+    const sources = args.sources || [];
+    let totalBytes = 0;
+    let files = 0;
+    let dirs = 0;
+    for (const source of sources) {
+      const size = mockFsSize(source);
+      totalBytes += size.total;
+      files += size.files;
+      dirs += size.dirs;
+    }
+    if (!sources.length || totalBytes === 0) {
+      totalBytes = 486000000;
+      files = 96;
+      dirs = 14;
+    }
+    return {
+      totalBytes,
+      files,
+      dirs,
+      tiers: TIER_SPECS.map((spec) => ({
+        ...spec,
+        available: true,
+        estimatedBytes: Math.round(totalBytes * spec.ratio),
+      })),
+      warnings: [],
+    };
+  }
+  if (cmd === "installer_build_cmd") return mockInstallerBuild(args.jobId, args.request || {});
+  if (cmd === "installer_open_cmd") return mockInstallerOpen(args.path || "");
+  if (cmd === "installer_install_cmd") return mockInstallerInstall(args.jobId, args.path || "", args.destination || "", args.acceptTerms || false);
+  if (cmd === "pick_installer_cmd") return "/Users/you/Desktop/Demo.kratinst";
   throw new Error(`Unknown command: ${cmd}`);
 }

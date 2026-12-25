@@ -21,7 +21,8 @@ const UPDATE_MANIFEST_ENV: &str = "KRAT_UPDATE_MANIFEST_URL";
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 const MAX_UPDATE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_NOTES_CHARS: usize = 8_000;
-const UPDATE_DIR: &str = "Krat Updates";
+const LOCAL_UPDATE_DIR: &str = "updates";
+const FALLBACK_UPDATE_DIR: &str = "Krat Updates";
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -675,8 +676,8 @@ fn custom_manifest_active() -> bool {
 }
 
 fn update_dest_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = match app.path().download_dir() {
-        Ok(base) => base.join(UPDATE_DIR),
+    let dir = match app.path().app_local_data_dir() {
+        Ok(base) => base.join(LOCAL_UPDATE_DIR),
         Err(_) => temp_update_dir(),
     };
     fs::create_dir_all(&dir).map_err(|err| format!("could not create update folder: {err}"))?;
@@ -684,7 +685,7 @@ fn update_dest_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn temp_update_dir() -> PathBuf {
-    std::env::temp_dir().join(UPDATE_DIR)
+    std::env::temp_dir().join(FALLBACK_UPDATE_DIR)
 }
 
 #[tauri::command]
@@ -739,8 +740,8 @@ pub fn open_downloaded_update_cmd(app: AppHandle, path: String) -> Result<String
         return Err("update path is not a file".into());
     }
     let mut roots: Vec<PathBuf> = Vec::new();
-    if let Ok(download_dir) = app.path().download_dir() {
-        if let Ok(canon) = fs::canonicalize(download_dir.join(UPDATE_DIR)) {
+    if let Ok(local_data) = app.path().app_local_data_dir() {
+        if let Ok(canon) = fs::canonicalize(local_data.join(LOCAL_UPDATE_DIR)) {
             roots.push(canon);
         }
     }

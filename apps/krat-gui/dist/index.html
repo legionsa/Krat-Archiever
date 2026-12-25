@@ -23,6 +23,7 @@
             <button class="menu-trigger" type="button" data-menu="file" aria-haspopup="true" aria-expanded="false">File</button>
             <div class="menu-popup" data-menu-popup="file" role="menu" hidden>
               <button class="menu-item" type="button" role="menuitem" data-action="tool-open">Open archive…</button>
+              <button class="menu-item" type="button" role="menuitem" data-action="installer-open">Open installer…</button>
               <button class="menu-item" type="button" role="menuitem" data-action="browse-pick">Choose folder…</button>
               <div class="menu-label" aria-hidden="true">Open Recent</div>
               <div class="menu-sub" id="recent-menu-items" role="group" aria-label="Recent archives"></div>
@@ -50,6 +51,7 @@
             <button class="menu-trigger" type="button" data-menu="tools" aria-haspopup="true" aria-expanded="false">Tools</button>
             <div class="menu-popup" data-menu-popup="tools" role="menu" hidden>
               <button class="menu-item" type="button" role="menuitem" data-action="open-preferences">Preferences…<span class="menu-shortcut" aria-hidden="true">⌘,</span></button>
+              <button class="menu-item" type="button" role="menuitem" data-action="installer-create">Create Installer…</button>
               <hr class="menu-rule">
               <button class="menu-item" type="button" role="menuitem" data-action="tool-analyze" data-need="browser">Analyzer…</button>
               <button class="menu-item" type="button" role="menuitem" data-action="new-archive">New archive…</button>
@@ -69,7 +71,7 @@
         </nav>
         <div class="topbar-meta">
           <span id="demo-badge" class="nav-demo" hidden>preview data</span>
-          <span class="nav-version" id="nav-version">v0.2.0 · Rust</span>
+          <span class="nav-version" id="nav-version">v0.2.1 · Rust</span>
         </div>
       </div>
 
@@ -89,6 +91,10 @@
         <button class="tool-btn cat-lilac" type="button" id="tool-analyze" data-action="tool-analyze" title="Forecast entropy, ratio and RAM">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19V11M9.5 19V5.5M14.5 19v-9M19.5 19V8"/></svg>
           <span class="tool-label">Analyze</span>
+        </button>
+        <button class="tool-btn" type="button" id="tool-installer" data-action="installer-create" title="Build a signed installer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18V4z"/><path d="M7 8h10M7 12h10M7 16h6"/></svg>
+          <span class="tool-label">Installer</span>
         </button>
         <span class="tool-sep" aria-hidden="true"></span>
         <button class="tool-btn" type="button" id="tool-open" data-action="tool-open" title="Open an archive">
@@ -177,7 +183,7 @@
       <h2 class="modal-title" id="about-title"><span class="wordmark-brace">{</span>krat<span class="wordmark-brace">}</span></h2>
       <p class="modal-message">A memory-safe archiver continuing the KGB Archiver legacy.</p>
       <dl class="about-facts">
-        <div><dt>Version</dt><dd id="about-version">0.2.0</dd></div>
+        <div><dt>Version</dt><dd id="about-version">0.2.1</dd></div>
         <div><dt>Stack</dt><dd>Rust workspace, Tauri 2, clean-room PAQ6 lineage codec</dd></div>
         <div><dt>License</dt><dd>MIT OR Apache-2.0</dd></div>
         <div><dt>Privacy</dt><dd>No telemetry. Archiving runs locally; update checks fetch the GitHub manifest only when enabled.</dd></div>
@@ -207,6 +213,12 @@
         <button class="pill" type="button" data-action="preview-extract" id="preview-extract">Extract this file</button>
         <button class="pill" type="button" data-action="preview-close">Close</button>
       </div>
+    </div>
+  </div>
+
+  <div id="installer-modal" class="modal-backdrop" hidden>
+    <div class="modal install-modal" role="dialog" aria-modal="true" aria-labelledby="installer-modal-title">
+      <div id="installer-modal-body"></div>
     </div>
   </div>
 

@@ -89,7 +89,7 @@ function bodyHtml() {
       ${r.notes ? `<div class="updater-notes">${esc(r.notes)}</div>` : ""}
       ${a ? `<div class="updater-asset"><span class="field-label">Package for this computer</span><p class="result-line updater-mono">${esc(a.name)}${esc(size)}</p></div>` : ""}
       ${sourceLine(r)}
-      <p class="field-hint">The download is saved to your Downloads folder under “Krat Updates” and verified against the SHA-256 in the manifest before you open it. Krat does not install the update silently.</p>
+      <p class="field-hint">The download is saved to Krat’s own application-data update folder (not your Downloads folder, so macOS never asks for folder access) and verified against the SHA-256 in the manifest before you open it. Krat does not install the update silently.</p>
       <div class="result-actions">
         <button class="pill pill-primary" type="button" data-action="updates-download"${a ? "" : " disabled"}>Download update</button>
         <button class="pill" type="button" data-action="updates-check">Check again</button>

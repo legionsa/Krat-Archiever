@@ -23,6 +23,8 @@ rfd.workspace = true
 krat-core.workspace = true
 krat-formats.workspace = true
 krat-paq6.workspace = true
+krat-installer = { workspace = true }
+base64 = "0.22"
 sysinfo = "0.40"
 sha2.workspace = true
 ureq = { version = "3.4", default-features = false, features = ["rustls", "json"] }

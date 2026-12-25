@@ -20,7 +20,7 @@ use krat_core::{
 
 pub use kgb::{KgbArchive, KgbLegacyArchive};
 pub use preview::{preview_entry, PreviewData};
-pub use rar::RarReader;
+pub use rar::{rar_creator_available, rar_creator_path, RarReader};
 pub use sevenz::SevenZReader;
 pub use split::{
     is_split, join_split, looks_like_split_part, open_split_archive, split_archive,

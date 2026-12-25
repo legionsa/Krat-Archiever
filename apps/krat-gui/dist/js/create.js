@@ -32,7 +32,10 @@ let analysisTimer = null;
 
 function presetAvailable(id) {
   const preset = PRESETS[id];
-  return Boolean(preset) && !(preset.format === "zpaq" && !state.caps.zpaq);
+  if (!preset) return false;
+  if (preset.format === "zpaq" && !state.caps.zpaq) return false;
+  if (preset.format === "rar" && !state.caps.rarCreator) return false;
+  return true;
 }
 
 function blocker() {
@@ -43,7 +46,13 @@ function blocker() {
     return "";
   }
   if (!s.items.length) return "Add a file or folder to start.";
-  if (!presetAvailable(s.preset)) return "Extreme needs the zpaq Cargo feature.";
+  if (!presetAvailable(s.preset)) {
+    if (s.preset === "rar") return "RAR creation needs WinRAR/RAR CLI installed (not bundled), or set KRAT_RAR_BIN.";
+    return "Extreme needs the zpaq Cargo feature.";
+  }
+  if (s.preset === "rar" && s.password && s.password.trim()) {
+    return "Password-protected RAR creation is not supported; use ZIP, 7z, KGB or ZPAQ.";
+  }
   if (!(s.batch && s.items.length > 1) && (!s.destination || !s.destination.trim())) {
     return "Choose where to save the archive.";
   }
@@ -99,9 +108,13 @@ function estimateLabel(id) {
 function presetRowHtml(id) {
   const p = PRESETS[id];
   const s = state.create;
-  const unavailable = p.format === "zpaq" && !state.caps.zpaq;
+  const unavailable = !presetAvailable(id);
   const selected = s.preset === id;
-  const badge = unavailable ? "Not in this build" : `${FORMAT_LABEL[p.format]} archive`;
+  const badge = unavailable
+    ? p.format === "rar"
+      ? "Needs rar CLI"
+      : "Not in this build"
+    : `${FORMAT_LABEL[p.format]} archive`;
   const estimate = estimateLabel(id);
   return `<label class="preset-option${selected ? " selected" : ""}${unavailable ? " disabled" : ""}" data-preset-option="${id}">
     <input type="radio" name="create-preset" value="${id}" data-preset-radio="create"${selected ? " checked" : ""}${unavailable ? " disabled" : ""}>
@@ -117,14 +130,19 @@ function presetRowHtml(id) {
   </label>`;
 }
 
-const RAR_READONLY_HTML = `<div class="preset-option preset-readonly" aria-label="RAR archive extraction">
-  <span class="radio-mark radio-mark-lock" aria-hidden="true">R</span>
-  <span class="preset-main">
-    <span class="preset-name">RAR archive <span class="preset-readonly-tag">Extract only</span></span>
-    <span class="preset-tagline">Open existing .rar files (RAR 1.5–5.x methods, AES, volumes) via the independent rarchive decoder — creating RAR archives is not available.</span>
-  </span>
-  <span class="preset-side"><span class="preset-badge">Read only</span></span>
-</div>`;
+function rarRowHtml() {
+  if (state.caps.rarCreator) return presetRowHtml("rar");
+  const p = PRESETS.rar;
+  return `<label class="preset-option disabled" data-preset-option="rar" title="Install WinRAR/RAR CLI or set KRAT_RAR_BIN to enable RAR creation. RAR extraction is always built in.">
+    <input type="radio" name="create-preset" value="rar" data-preset-radio="create" disabled>
+    <span class="radio-mark radio-mark-lock" aria-hidden="true">R</span>
+    <span class="preset-main">
+      <span class="preset-name">${esc(p.label)} <span class="preset-readonly-tag">Needs rar CLI</span></span>
+      <span class="preset-tagline">RAR extraction is always built in (independent rarchive decoder); RAR creation requires an installed WinRAR/RAR command-line tool and is not bundled. No passwords.</span>
+    </span>
+    <span class="preset-side"><span class="preset-badge">External tool</span></span>
+  </label>`;
+}
 
 async function refreshAnalysis() {
   const s = state.create;
@@ -176,7 +194,7 @@ function formHtml() {
       </div>`
     : `<fieldset class="preset-fieldset">
       <legend class="field-label">Preset</legend>
-      <div class="preset-list">${PRESET_ORDER.map(presetRowHtml).join("")}${RAR_READONLY_HTML}</div>
+      <div class="preset-list">${PRESET_ORDER.map(presetRowHtml).join("")}${rarRowHtml()}</div>
     </fieldset>`;
   const destBlock = update
     ? ""
@@ -254,11 +272,20 @@ function updateIdleDom() {
   if (pw && pw.value !== s.password) pw.value = s.password;
   const levelSel = $("#create-level");
   if (levelSel) {
-    const maxLevel = p.format === "zpaq" ? 5 : 9;
+    const maxLevel = p.format === "zpaq" || p.format === "rar" ? 5 : 9;
+    const clampedLevel = Math.min(Number(s.level) || p.defaultLevel, maxLevel);
+    if (Number(s.level) !== clampedLevel) s.level = clampedLevel;
     if (levelSel.dataset.preset !== p.id || levelSel.options.length !== maxLevel + 1) {
+      const rarLabels = ["Store (m0)", "Fastest (m1)", "Fast (m2)", "Normal (m3)", "Good (m4)", "Best (m5)"];
+      const standardLabels = [
+        "Store (0)", "Fastest (1)", "Very fast (2)", "Fast (3)", "Normal (4)",
+        "Normal+ (5)", "Good (6)", "Better (7)", "Best (8)", "Maximum (9)",
+      ];
+      const zpaqLabels = ["ZPAQ 0", "ZPAQ 1", "ZPAQ 2", "ZPAQ 3", "ZPAQ 4", "ZPAQ 5"];
+      const labels = p.format === "rar" ? rarLabels : p.format === "zpaq" ? zpaqLabels : standardLabels;
       levelSel.innerHTML = Array.from(
         { length: maxLevel + 1 },
-        (_, i) => `<option value="${i}">${i}${i === p.defaultLevel ? " (default)" : ""}</option>`
+        (_, i) => `<option value="${i}">${esc(labels[i] || `Level ${i}`)}${i === p.defaultLevel ? " (default)" : ""}</option>`
       ).join("");
       levelSel.dataset.preset = p.id;
     }

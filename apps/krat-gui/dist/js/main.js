@@ -39,12 +39,14 @@ import * as create from "./create.js";
 import * as archive from "./archive.js";
 import * as prefs from "./prefs.js";
 import * as updater from "./updater.js";
+import * as installer from "./installer.js";
 
 function drawerBusy() {
   if (state.drawer.type === "create") return create.isBusy();
   if (state.drawer.type === "analyze") return state.analyze.status === "analyzing";
   if (state.drawer.type === "extract" || state.drawer.type === "test") return archive.isBusy();
   if (state.drawer.type === "updates") return state.updates.status === "downloading";
+  if (state.drawer.type === "installer") return installer.isBusy();
   return false;
 }
 
@@ -53,6 +55,7 @@ function renderDrawerByType() {
   else if (state.drawer.type === "analyze") analyze.renderDrawer();
   else if (state.drawer.type === "preferences") prefs.renderDrawer();
   else if (state.drawer.type === "updates") updater.renderDrawer();
+  else if (state.drawer.type === "installer") installer.renderDrawer();
   else if (state.drawer.type === "extract" || state.drawer.type === "test") archive.renderDrawer();
 }
 
@@ -86,6 +89,15 @@ app.closeDrawer = ({ silent = false } = {}) => {
   }
   drawerRestoreFocus = null;
 };
+
+function isTccProtectedFolder(path) {
+  if (!path || state.caps.platform !== "macos") return false;
+  const home = String(state.caps.homeDir || "").replace(/\/+$/, "").toLowerCase();
+  const target = String(path).replace(/\/+$/, "").toLowerCase();
+  if (!home || !target.startsWith(`${home}/`)) return false;
+  const rel = target.slice(home.length + 1);
+  return ["desktop", "documents", "downloads"].some((name) => rel === name || rel.startsWith(`${name}/`));
+}
 
 function finderSupported() {
   return state.caps.platform !== "linux";
@@ -597,6 +609,9 @@ async function handleOpenRequest(request) {
     if (!paths.length) return;
     archive.startExtractBatch(paths);
   }
+  if (request.action === "installer") {
+    await installer.handleOpenRequest(request);
+  }
 }
 
 const ACTIONS = {
@@ -606,6 +621,8 @@ const ACTIONS = {
   ...archive.actions,
   ...prefs.actions,
   ...updater.actions,
+  ...installer.actions,
+  "installer-open-dialog": installer.actions["installer-open"],
   "open-updates": () => {
     if (state.aboutOpen) closeAbout();
     updater.openUpdates();
@@ -673,6 +690,10 @@ function bindEvents() {
     }
     if (target === $("#drawer-scrim")) {
       app.closeDrawer();
+      return;
+    }
+    if (target === $("#installer-modal")) {
+      if (state.installerRun.step !== "installing") installer.actions["installer-run-close"]();
       return;
     }
     const trigger = target.closest(".menu-trigger");
@@ -772,6 +793,11 @@ function bindEvents() {
     }
     if (t.id === "extract-verify-first") {
       archive.setVerifyFirst(t.checked);
+      return;
+    }
+    if (t.matches("[data-installer-field]")) {
+      installer.onFieldChange(t);
+      return;
     }
   });
 
@@ -783,8 +809,11 @@ function bindEvents() {
     else if (t.id === "create-password") create.setPassword(t.value);
     else if (t.id === "extract-dest") archive.setExtractDest(t.value);
     else if (t.id === "extract-rename") archive.setRenameTo(t.value);
-    else if (t.id === "extract-password") archive.setExtractPassword(t.value);
+    else     if (t.id === "extract-password") archive.setExtractPassword(t.value);
     else if (t.id === "test-password") archive.setTestPassword(t.value);
+    else if (t.matches("[data-installer-field]")) {
+      installer.onFieldInput(t.dataset.installerField, t);
+    }
   });
 
   document.addEventListener("focusout", (event) => {
@@ -806,6 +835,18 @@ function bindEvents() {
       }
       trapModalFocus(event);
       return;
+    }
+    const installerModalOpen = !$("#installer-modal").hidden;
+    if (installerModalOpen) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (state.installerRun.step !== "installing") installer.actions["installer-run-close"]();
+        return;
+      }
+      if (event.key === "Tab") {
+        trapFocus(event, $("#installer-modal .modal"));
+        return;
+      }
     }
     if (state.preview.open) {
       if (event.key === "Escape") {
@@ -1007,6 +1048,11 @@ async function init() {
     if (loaded) {
       applyLoadedUiState(loaded);
       restoreFolder = state.lastFolder;
+      // Do not auto-open macOS TCC-protected folders on launch; opening them
+      // manually is fine and only asks once for a stable, signed app.
+      if (isTccProtectedFolder(restoreFolder)) {
+        restoreFolder = null;
+      }
     }
   } catch (err) {
     console.warn("Krat: could not load saved UI state", err);

@@ -111,6 +111,38 @@ export async function openDownloadedUpdate(path) {
   return invoke("open_downloaded_update_cmd", { path });
 }
 
+export async function installerIdentity() {
+  return invoke("installer_identity_cmd");
+}
+
+export async function installerPickImage() {
+  return invoke("installer_pick_image_cmd");
+}
+
+export async function installerReadImage(path) {
+  return invoke("installer_read_image_cmd", { path: path || null });
+}
+
+export async function installerEstimate(sources) {
+  return invoke("installer_estimate_cmd", { sources: sources || [] });
+}
+
+export async function buildInstaller(request, jobId) {
+  return invoke("installer_build_cmd", { request, jobId });
+}
+
+export async function openInstaller(path) {
+  return invoke("installer_open_cmd", { path: path || null });
+}
+
+export async function installInstaller(path, destination, acceptTerms, jobId) {
+  return invoke("installer_install_cmd", { path, destination, acceptTerms: Boolean(acceptTerms), jobId });
+}
+
+export async function pickInstaller() {
+  return invoke("pick_installer_cmd");
+}
+
 export async function setupNativeDrop(handler) {
   if (!IS_TAURI) return;
   const tauri = window.__TAURI__;

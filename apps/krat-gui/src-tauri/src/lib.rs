@@ -4,6 +4,8 @@ mod updater;
 
 mod finder;
 
+mod installer_cmd;
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -102,8 +104,10 @@ fn parse_preset(id: &str) -> Result<Preset, String> {
 struct Capabilities {
     version: String,
     zpaq: bool,
+    rar_creator: bool,
     platform: String,
     arch: String,
+    home_dir: String,
 }
 
 #[derive(Deserialize)]
@@ -221,8 +225,10 @@ fn get_capabilities() -> Capabilities {
     Capabilities {
         version: env!("CARGO_PKG_VERSION").to_string(),
         zpaq: zpaq_supported(),
+        rar_creator: krat_formats::rar_creator_available(),
         platform: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
+        home_dir: home_dir().to_string_lossy().to_string(),
     }
 }
 
@@ -393,6 +399,9 @@ fn item_kind(name: &str, is_dir: bool, is_symlink: bool) -> String {
     }
     if is_symlink {
         return "Alias".into();
+    }
+    if installer_cmd::is_installer_extension(name) {
+        return "Krat installer".into();
     }
     if let Some(archive) = archive_kind(name) {
         return archive.into();
@@ -582,6 +591,13 @@ fn parse_startup_request() -> Option<OpenRequest> {
     }
     if !args[0].starts_with('-') {
         let path = Path::new(&args[0]);
+        if path.is_file() && installer_cmd::is_installer_extension(&args[0]) {
+            return Some(OpenRequest {
+                action: "installer".into(),
+                paths: vec![args[0].clone()],
+                preset: None,
+            });
+        }
         if path.is_file() && is_archive_extension(&args[0]) {
             return Some(OpenRequest {
                 action: "extract".into(),
@@ -633,16 +649,26 @@ async fn create_archive_cmd(
     if request.sources.is_empty() {
         return Err("Add at least one file or folder to compress".into());
     }
-    let preset = parse_preset(&request.preset)?;
-    let format = preset.format();
-    if format == krat_core::Format::Zpaq && !zpaq_supported() {
-        return Err("Extreme (ZPAQ) is not compiled into this build. Rebuild with `--features zpaq`, or choose Balanced (7z LZMA2).".into());
-    }
+    let (preset, format) = if request.preset == "rar" {
+        if !krat_formats::rar_creator_available() {
+            return Err("Creating RAR archives needs the external WinRAR/RAR command-line tool (`rar`). RAR compression is proprietary and Krat does not bundle a RAR encoder; install WinRAR/RAR (or set KRAT_RAR_BIN), or choose ZIP, 7z, KGB or ZPAQ.".into());
+        }
+        (Preset::Compatible, krat_core::Format::Rar)
+    } else {
+        let preset = parse_preset(&request.preset)?;
+        let format = preset.format();
+        if format == krat_core::Format::Zpaq && !zpaq_supported() {
+            return Err("Extreme (ZPAQ) is not compiled into this build. Rebuild with `--features zpaq`, or choose Balanced (7z LZMA2).".into());
+        }
+        (preset, format)
+    };
     let destination = ensure_extension(PathBuf::from(&request.destination), format.extension());
     let sources: Vec<PathBuf> = request.sources.into_iter().map(PathBuf::from).collect();
     let mut options = CreateOptions::new(sources, destination, format);
     options.preset = preset;
-    if let Some(level) = request.level {
+    if format == krat_core::Format::Rar {
+        options.level = Some(request.level.unwrap_or(3).min(5));
+    } else if let Some(level) = request.level {
         options.level = Some(level.min(9));
     }
     options.password = non_empty(request.password);
@@ -1300,6 +1326,14 @@ pub fn run() {
             preview_entry_cmd,
             rename_file,
             diagnose_file,
+            installer_cmd::installer_identity_cmd,
+            installer_cmd::installer_read_image_cmd,
+            installer_cmd::installer_pick_image_cmd,
+            installer_cmd::installer_estimate_cmd,
+            installer_cmd::installer_build_cmd,
+            installer_cmd::installer_open_cmd,
+            installer_cmd::installer_install_cmd,
+            installer_cmd::pick_installer_cmd,
             updater::check_for_updates_cmd,
             updater::download_update_cmd,
             updater::open_downloaded_update_cmd,

@@ -1,0 +1,20 @@
+[package]
+name = "krat-installer"
+description = "Krat Installer package format, builder, signing, cloud scan and runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+krat-core.workspace = true
+krat-formats.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+base64 = "0.22"
+minisign = "0.9.1"
+thiserror.workspace = true
+ureq = { version = "3.4", default-features = false, features = ["rustls", "json"] }
