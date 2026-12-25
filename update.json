@@ -1,32 +1,32 @@
 {
   "schema": 1,
-  "version": "0.2.0",
-  "publishedAt": "2026-12-24",
-  "notes": "Krat v0.2.0\n• Add/update archives in place (ZIP raw-copy fast path, atomic 7z/KGB/ZPAQ rewrites)\n• Overwrite, skip, rename and Ask-me conflict policies with a password field in Extract and Test\n• Split archives (.001 volumes), krat bench, Preferences, Open Recent, extract-and-open and one-click recommended preset\n• Independent RAR decoder (methods, filters, AES, safe symlinks, non-solid preview)\n• KGB2 AES-256 decryption for stored/PAQ6 archives and hardened extraction security\n• Preset cards now show estimated output size; RAR extraction entry added to the Add drawer",
+  "version": "0.3.0",
+  "publishedAt": "2026-12-25",
+  "notes": "Krat v0.3.0\n\u2022 Installer Builder (.kratinst): signed Ed25519 + SHA-256 manifest, Welcome/Terms/side image, five speed/size tiers, optional VirusTotal scan, runtime wizard\n\u2022 Standalone installer export: macOS .dmg (bundled Krat.app + launcher) and Windows NSIS .exe (requires makensis), optional CODESIGN_IDENTITY / signtool signing\n\u2022 WinRAR-style compression levels and estimated output size; RAR creation via external rar CLI (-ma5, m0\u2013m5, -hp passwords)\n\u2022 RAR external fallback extraction for legacy/advanced RAR features (RAR 1.3/1.4, custom RarVM, PKWARE strong encryption, >4 GB dictionaries) when rar CLI is installed\n\u2022 ZPAQ helper process for mid-run progress/cancel\n\u2022 Quick Look previews for solid KGB/KGB2/ZPAQ/7z/RAR\n\u2022 In-app updater via update.json with SHA-256 verification; TCC-friendly updater download folder\n\u2022 Hardened extraction, fuzzing, CI, release workflow, and docs/comic",
   "assets": {
     "macos": {
-      "name": "Krat_0.2.0_universal.dmg",
-      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_universal.dmg",
-      "sha256": "1d705b011af647fd7d345ce4687764b824267c15d169f62a02c9b5a5dc3fcccb",
-      "size": 8140800
+      "name": "Krat_0.3.0_universal.dmg",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_universal.dmg",
+      "sha256": "d777163da5f7b931fe92f42e8f5401512f1274a8926a59dc28288719ae36e072",
+      "size": 11698688
     },
     "windows": {
-      "name": "Krat_0.2.0_x64-setup.exe",
-      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_x64-setup.exe",
-      "sha256": "69ea881077396b452644dc16954dd48227b5062f05aca44d434b206866179382",
-      "size": 5012764
+      "name": "Krat_0.3.0_x64-setup.exe",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_x64-setup.exe",
+      "sha256": "437c8ab419bc7ab40d00bd55f4720dcf142dc90da418871e7d22cf9c9843a989",
+      "size": 6219977
     },
     "linux-appimage": {
-      "name": "Krat_0.2.0_amd64.AppImage",
-      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_amd64.AppImage",
-      "sha256": "d926bb939a5856f3b2bec7f353413d8decd8dd14d2ad665e7ade74cff201b172",
-      "size": 87964152
+      "name": "Krat_0.3.0_amd64.AppImage",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_amd64.AppImage",
+      "sha256": "951870b4826f3e8e353c07bd7c1c3cd4dae710600d639e05f9bcab9c770b4d28",
+      "size": 89606648
     },
     "linux-deb": {
-      "name": "Krat_0.2.0_amd64.deb",
-      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_amd64.deb",
-      "sha256": "fdbeb3c29a768061c1eafe40045c7c42ddd41139816522fd070ecd15c8c46023",
-      "size": 4609984
+      "name": "Krat_0.3.0_amd64.deb",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_amd64.deb",
+      "sha256": "be7019309084dc835ec30f3e90ba6fd8043711c77ddf729a8e5273a490476eb8",
+      "size": 6530014
     }
   }
 }

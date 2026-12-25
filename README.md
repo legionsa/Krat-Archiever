@@ -40,7 +40,7 @@ A memory-safe Rust successor to **KGB Archiver**, with a Tauri 2 desktop app and
 
 Krat reads and writes everyday archives and extreme-compression tiers in one place. Before a slow job starts, it measures entropy, estimates duplicate content, predicts the output size and shows the peak RAM you need to compress **and** to extract later. Extraction is guarded against path traversal, symlink escapes and decompression bombs.
 
-> **Status:** v0.3.0 (source; latest published release is v0.2.0). The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder/preview, signed Installer Builder, updater, split volumes, benchmark, fuzz harness and desktop GUI all build and run. See [Current limits](#current-limits) for remaining gaps and [What’s new in v0.3.0](#whats-new-in-v030).
+> **Status:** v0.3.0 (latest stable release). The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder/preview, signed Installer Builder, updater, split volumes, benchmark, fuzz harness and desktop GUI all build and run. See [Current limits](#current-limits) for remaining gaps and [What’s new in v0.3.0](#whats-new-in-v030).
 
 ![Krat desktop window, preview build with sample data](./docs/screenshot-shell.png)
 
@@ -50,12 +50,12 @@ Krat reads and writes everyday archives and extreme-compression tiers in one pla
 
 | Platform | Package | Link |
 | :--- | :--- | :--- |
-| **macOS** (Apple Silicon + Intel) | Universal DMG | [Krat_0.2.0_universal.dmg](https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_universal.dmg) |
-| **Windows** (x64) | NSIS installer | [Krat_0.2.0_x64-setup.exe](https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_x64-setup.exe) |
-| **Linux** (x86_64) | AppImage | [Krat_0.2.0_amd64.AppImage](https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_amd64.AppImage) |
-| **Linux** (Debian/Ubuntu) | `.deb` package | [Krat_0.2.0_amd64.deb](https://github.com/legionsa/Krat-Archiever/releases/download/v0.2.0/Krat_0.2.0_amd64.deb) |
+| **macOS** (Apple Silicon + Intel) | Universal DMG | [Krat_0.3.0_universal.dmg](https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_universal.dmg) |
+| **Windows** (x64) | NSIS installer | [Krat_0.3.0_x64-setup.exe](https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_x64-setup.exe) |
+| **Linux** (x86_64) | AppImage | [Krat_0.3.0_amd64.AppImage](https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_amd64.AppImage) |
+| **Linux** (Debian/Ubuntu) | `.deb` package | [Krat_0.3.0_amd64.deb](https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_amd64.deb) |
 
-Latest published release: [v0.2.0](https://github.com/legionsa/Krat-Archiever/releases/tag/v0.2.0) · [all releases](https://github.com/legionsa/Krat-Archiever/releases). Release assets and the raw `update.json` updater manifest require the repository to be publicly readable (or a public mirror configured via `KRAT_UPDATE_MANIFEST_URL`); the repository is public now. Builds are notarized for macOS when repository signing secrets are configured; otherwise the macOS DMG is unsigned and Gatekeeper requires right-click → Open. Source is at v0.3.0; download links above are repointed when the next stable release is published.
+Latest release: [v0.3.0](https://github.com/legionsa/Krat-Archiever/releases/tag/v0.3.0) · [all releases](https://github.com/legionsa/Krat-Archiever/releases). Release assets and `update.json` are served from the public repository. Builds are notarized for macOS when repository signing secrets are configured; otherwise the macOS DMG is unsigned and Gatekeeper requires right-click → Open.
 
 ## What's new in v0.3.0
 
