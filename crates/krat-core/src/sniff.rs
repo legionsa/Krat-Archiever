@@ -8,6 +8,7 @@ use crate::error::{KratError, Result};
 use crate::model::Format;
 
 const KRAT_KGB_MAGIC: &[u8] = b"KRATKGB\x01";
+const KRAT_KGB_MAGIC_V2: &[u8] = b"KRATKGB\x02";
 const ZPAQ_JIDAC_TAG: [u8; 13] = [
     0x37, 0x6b, 0x53, 0x74, 0xa0, 0x31, 0x83, 0xd3, 0x8c, 0xb2, 0x28, 0xb0, 0xd3,
 ];
@@ -86,7 +87,7 @@ pub fn detect_magic(head: &[u8]) -> Result<Detection> {
     if head.starts_with(b"Rar!\x1a\x07\x00") {
         return Ok(Detection::new(Format::Rar, "RAR 1.5-4.x archive"));
     }
-    if head.starts_with(KRAT_KGB_MAGIC) {
+    if head.starts_with(KRAT_KGB_MAGIC) || head.starts_with(KRAT_KGB_MAGIC_V2) {
         return Ok(Detection::kgb(KgbFlavor::Krat));
     }
     if head.starts_with(b"KGB_arch -") {

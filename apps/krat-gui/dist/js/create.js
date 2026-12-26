@@ -34,7 +34,7 @@ function presetAvailable(id) {
   const preset = PRESETS[id];
   if (!preset) return false;
   if (preset.format === "zpaq" && !state.caps.zpaq) return false;
-  if (preset.format === "rar" && !state.caps.rarCreator) return false;
+  if (preset.format === "rar") return false;
   return true;
 }
 
@@ -127,20 +127,6 @@ function presetRowHtml(id) {
   </label>`;
 }
 
-function rarRowHtml() {
-  if (state.caps.rarCreator) return presetRowHtml("rar");
-  const p = PRESETS.rar;
-  return `<label class="preset-option disabled" data-preset-option="rar" title="Install WinRAR/RAR CLI or set KRAT_RAR_BIN to enable RAR creation. RAR extraction is always built in.">
-    <input type="radio" name="create-preset" value="rar" data-preset-radio="create" disabled>
-    <span class="radio-mark radio-mark-lock" aria-hidden="true">R</span>
-    <span class="preset-main">
-      <span class="preset-name">${esc(p.label)} <span class="preset-readonly-tag">Needs rar CLI</span></span>
-      <span class="preset-tagline">RAR extraction uses the independent rarchive decoder, with external rar CLI fallback for legacy/advanced RAR features; RAR creation requires an installed WinRAR/RAR command-line tool and is not bundled. Supports RAR5 -hp passwords via that tool.</span>
-    </span>
-    <span class="preset-side"><span class="preset-badge">External tool</span></span>
-  </label>`;
-}
-
 async function refreshAnalysis() {
   const s = state.create;
   const requestId = ++s.analysisRequest;
@@ -191,7 +177,7 @@ function formHtml() {
       </div>`
     : `<fieldset class="preset-fieldset">
       <legend class="field-label">Preset</legend>
-      <div class="preset-list">${PRESET_ORDER.map(presetRowHtml).join("")}${rarRowHtml()}</div>
+      <div class="preset-list">${PRESET_ORDER.map(presetRowHtml).join("")}</div>
     </fieldset>`;
   const destBlock = update
     ? ""

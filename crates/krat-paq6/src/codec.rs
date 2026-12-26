@@ -192,8 +192,43 @@ struct LevelSpec {
     match_model: bool,
 }
 
-fn level_spec(level: u8) -> LevelSpec {
-    match level.min(9) {
+fn level_spec(level: u8, profile: u8) -> LevelSpec {
+    let level = level.min(9);
+    if profile >= 1 {
+        return match level {
+            0 => LevelSpec {
+                orders: &[2, 3, 4],
+                word: false,
+                sparse: false,
+                match_model: false,
+            },
+            1 => LevelSpec {
+                orders: &[2, 3, 4, 5],
+                word: false,
+                sparse: false,
+                match_model: false,
+            },
+            2 => LevelSpec {
+                orders: &[2, 3, 4, 5, 6],
+                word: true,
+                sparse: false,
+                match_model: false,
+            },
+            3 | 4 => LevelSpec {
+                orders: &[2, 3, 4, 5, 6, 7],
+                word: true,
+                sparse: true,
+                match_model: true,
+            },
+            _ => LevelSpec {
+                orders: &[2, 3, 4, 5, 6, 7, 8],
+                word: true,
+                sparse: true,
+                match_model: true,
+            },
+        };
+    }
+    match level {
         0 => LevelSpec {
             orders: &[2, 3],
             word: false,
@@ -212,13 +247,7 @@ fn level_spec(level: u8) -> LevelSpec {
             sparse: false,
             match_model: false,
         },
-        3 => LevelSpec {
-            orders: &[2, 3, 4, 6],
-            word: true,
-            sparse: true,
-            match_model: true,
-        },
-        4 => LevelSpec {
+        3 | 4 => LevelSpec {
             orders: &[2, 3, 4, 6],
             word: true,
             sparse: true,
@@ -252,9 +281,9 @@ fn largest_power_of_two_le(value: usize) -> usize {
     }
 }
 
-fn layout(level: u8) -> Layout {
+fn layout(level: u8, profile: u8) -> Layout {
     let level = level.min(9);
-    let spec = level_spec(level);
+    let spec = level_spec(level, profile);
     let hashed_count = spec.orders.len() + usize::from(spec.word) + usize::from(spec.sparse);
     let n_model_inputs = 2 + hashed_count + usize::from(spec.match_model);
     let n_inputs = n_model_inputs + 1;
@@ -284,8 +313,12 @@ fn layout(level: u8) -> Layout {
 }
 
 pub fn memory_bytes(level: u8) -> u64 {
-    let layout = layout(level);
-    let spec = level_spec(level.min(9));
+    memory_bytes_for(level, 0)
+}
+
+pub fn memory_bytes_for(level: u8, profile: u8) -> u64 {
+    let layout = layout(level, profile);
+    let spec = level_spec(level.min(9), profile);
     let hashed_count = spec.orders.len() + usize::from(spec.word) + usize::from(spec.sparse);
     let fixed = 256 * 4
         + 65536 * 4
@@ -325,10 +358,10 @@ struct Predictor {
 }
 
 impl Predictor {
-    fn new(level: u8) -> Result<Self> {
+    fn new(level: u8, profile: u8) -> Result<Self> {
         let level = level.min(9);
-        let spec = level_spec(level);
-        let layout = layout(level);
+        let spec = level_spec(level, profile);
+        let layout = layout(level, profile);
         let tables = tables();
 
         let alloc = |len: usize, what: &str| -> Result<Vec<u32>> {
@@ -637,7 +670,11 @@ pub struct CmEncoder<W: Write> {
 
 impl<W: Write> CmEncoder<W> {
     pub fn new(out: W, level: u8) -> Result<Self> {
-        let predictor = Predictor::new(level)?;
+        Self::new_profile(out, level, 0)
+    }
+
+    pub fn new_profile(out: W, level: u8, profile: u8) -> Result<Self> {
+        let predictor = Predictor::new(level, profile)?;
         Ok(Self {
             predictor,
             low: 0,
@@ -694,8 +731,12 @@ pub struct CmDecoder<R: Read> {
 
 impl<R: Read> CmDecoder<R> {
     pub fn new(input: R, level: u8) -> Result<Self> {
+        Self::new_profile(input, level, 0)
+    }
+
+    pub fn new_profile(input: R, level: u8, profile: u8) -> Result<Self> {
         let mut input = BufReader::with_capacity(IO_BUF, input);
-        let predictor = Predictor::new(level)?;
+        let predictor = Predictor::new(level, profile)?;
         let mut x = 0u32;
         for _ in 0..4 {
             x = (x << 8) | next_decoder_byte(&mut input)? as u32;

@@ -77,7 +77,8 @@ export const DEFAULT_PREFERENCES = {
 
 export function normalizePreferences(raw) {
   const input = raw && typeof raw === "object" ? raw : {};
-  const preset = PRESETS[input.defaultPreset] ? input.defaultPreset : "balanced";
+  const preset =
+    PRESETS[input.defaultPreset] && input.defaultPreset !== "rar" ? input.defaultPreset : "balanced";
   const conflict = CONFLICT_POLICIES.some((item) => item.id === input.defaultConflict)
     ? input.defaultConflict
     : "ask";

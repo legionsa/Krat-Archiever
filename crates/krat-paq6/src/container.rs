@@ -15,6 +15,8 @@ use crate::codec::{CmDecoder, CmEncoder};
 use crate::crypto::{derive_key, random_16, sha256_16, ChunkDecryptReader, ChunkEncryptWriter};
 
 pub const KGB_MAGIC: &[u8; 8] = b"KRATKGB\x01";
+pub const KGB_MAGIC_V2: &[u8; 8] = b"KRATKGB\x02";
+pub const KGB_CODEC_PROFILE_V2: u8 = 1;
 const MAX_ENTRIES: usize = 4_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,7 @@ impl KgbEntry {
 #[derive(Debug, Clone)]
 pub struct KgbHeader {
     pub mem_level: u8,
+    pub codec_profile: u8,
     pub encrypted: bool,
     pub entries: Vec<KgbEntry>,
     pub total_uncompressed: u64,
@@ -117,14 +120,41 @@ pub fn encode_header(
     nonce_base: Option<[u8; 16]>,
     entries: &[KgbEntry],
 ) -> Result<Vec<u8>> {
+    encode_header_with_profile(
+        mem_level,
+        encrypted,
+        salt,
+        nonce_base,
+        entries,
+        KGB_CODEC_PROFILE_V2,
+    )
+}
+
+pub fn encode_header_with_profile(
+    mem_level: u8,
+    encrypted: bool,
+    salt: Option<[u8; 16]>,
+    nonce_base: Option<[u8; 16]>,
+    entries: &[KgbEntry],
+    codec_profile: u8,
+) -> Result<Vec<u8>> {
     if entries.len() > u32::MAX as usize {
         return Err(KratError::InvalidArchive("too many entries".into()));
     }
+    if codec_profile > 1 {
+        return Err(KratError::Other(format!(
+            "unsupported KGB codec profile {codec_profile}"
+        )));
+    }
     let mut out = Vec::new();
-    out.extend_from_slice(KGB_MAGIC);
+    out.extend_from_slice(if codec_profile == 0 {
+        KGB_MAGIC
+    } else {
+        KGB_MAGIC_V2
+    });
     out.push(u8::from(encrypted));
     out.push(mem_level.min(9));
-    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&[codec_profile, 0]);
     if encrypted {
         out.extend_from_slice(
             &salt.ok_or_else(|| KratError::Other("missing encryption salt".into()))?,
@@ -167,13 +197,22 @@ pub fn parse_header<R: Read>(reader: &mut R) -> Result<KgbHeader> {
     };
     let mut fixed = [0u8; 12];
     tracked.read_exact(&mut fixed)?;
-    if &fixed[..8] != KGB_MAGIC {
+    let codec_profile = if &fixed[..8] == KGB_MAGIC {
+        0
+    } else if &fixed[..8] == KGB_MAGIC_V2 {
+        fixed[10]
+    } else {
         if fixed.starts_with(b"KGB_arch -") || fixed.starts_with(b"KGB2") {
             return Err(legacy_error());
         }
         return Err(KratError::InvalidArchive(
-            "not a Krat KGB v1 archive (bad magic)".into(),
+            "not a Krat KGB archive (bad magic)".into(),
         ));
+    };
+    if codec_profile > 1 {
+        return Err(KratError::UnsupportedFeature(format!(
+            "unsupported KGB codec profile {codec_profile}"
+        )));
     }
     let flags = fixed[8];
     let mem_level = fixed[9];
@@ -262,6 +301,7 @@ pub fn parse_header<R: Read>(reader: &mut R) -> Result<KgbHeader> {
     let header_len = raw.len() as u64 + 16;
     Ok(KgbHeader {
         mem_level,
+        codec_profile,
         encrypted,
         entries,
         total_uncompressed,
@@ -398,7 +438,8 @@ impl KgbReader {
             } else {
                 Box::new(file)
             };
-        CmDecoder::new(stream, self.header.mem_level).map_err(map_stream_error)
+        CmDecoder::new_profile(stream, self.header.mem_level, self.header.codec_profile)
+            .map_err(map_stream_error)
     }
 
     pub fn extract(
@@ -811,7 +852,7 @@ pub fn create_kgb(
         comp_reporter.set_stage(&format!(
             "Compressing solid stream (PAQ6 lineage -m{level})"
         ));
-        let mut encoder = CmEncoder::new(output, level)?;
+        let mut encoder = CmEncoder::new_profile(output, level, KGB_CODEC_PROFILE_V2)?;
         for source in &collection.entries {
             if source.is_dir {
                 continue;

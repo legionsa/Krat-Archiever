@@ -1,6 +1,6 @@
 # RAR decoding without RARLAB code
 
-Krat extracts RAR archives with [`rarchive`](https://crates.io/crates/rarchive) v0.1.2, a pure-Rust MIT-licensed archive reader. No C or C++ RAR code is linked, no `unrar`/`unrar_sys` wrapper is used, and RARLAB's UnRAR license (and the UnRAR restriction on building a RAR encoder) does not apply to reading. Krat does not include a native RAR encoder; when a licensed WinRAR/RAR CLI is installed (`rar` on PATH or `KRAT_RAR_BIN`), Krat can create `.rar` archives through that external tool (`-ma5`, `-m0`–`-m5`, optional `-hp` header-encrypted password). Passwords are passed as argv to that tool and may be visible in its process list.
+Krat extracts RAR archives with [`rarchive`](https://crates.io/crates/rarchive) v0.1.2, a pure-Rust MIT-licensed archive reader. No C or C++ RAR code is linked, no `unrar`/`unrar_sys` wrapper is used, and RARLAB's UnRAR license (and the UnRAR restriction on building a RAR encoder) does not apply to reading. Krat does not include a native RAR encoder and hides RAR from GUI archive options by design; extraction remains available. When a licensed WinRAR/RAR CLI is installed (`rar` on PATH or `KRAT_RAR_BIN`), the optional CLI backend (`krat c --format rar`) can create `.rar` archives through that external tool (`-ma5`, `-m0`–`-m5`, optional `-hp` header-encrypted password). Passwords are passed as argv to that tool and may be visible in its process list.
 
 ## Supported RAR features
 

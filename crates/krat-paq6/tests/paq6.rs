@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use krat_core::{CancelToken, CreateOptions, ExtractOptions, Format, KratError, ProgressSink};
-use krat_paq6::{codec, create_kgb, CmDecoder, CmEncoder, KgbReader};
+use krat_paq6::{
+    codec, create_kgb, encode_header_with_profile, CmDecoder, CmEncoder, KgbEntry, KgbEntryKind,
+    KgbReader,
+};
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("krat-paq6-{}-{tag}", std::process::id()));
@@ -359,4 +362,56 @@ fn tampered_archive_is_detected() {
     assert!(!report.ok);
     assert!(!report.failures.is_empty());
     let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn kgb_v2_profile_improves_ratio_and_decodes_v1_archives() {
+    let data = sample_text();
+    let mut sizes = Vec::new();
+    for profile in [0u8, 1] {
+        let mut encoder = CmEncoder::new_profile(Vec::new(), 3, profile).unwrap();
+        encoder.compress(&data).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut decoder = CmDecoder::new_profile(&compressed[..], 3, profile).unwrap();
+        let mut out = vec![0u8; data.len()];
+        decoder.decompress(&mut out).unwrap();
+        assert_eq!(out, data);
+        sizes.push(compressed.len());
+    }
+    assert!(
+        sizes[1] <= sizes[0],
+        "KGB v2 profile should not be larger: v1={} v2={}",
+        sizes[0],
+        sizes[1]
+    );
+
+    // A legacy KGB v1-magic archive (profile 0) remains decodable.
+    let dir = temp_dir("kgb-v1-compat");
+    let archive = dir.join("v1.kgb");
+    let payload = b"legacy v1 magic compatibility test payload\n".repeat(120);
+    let entries = [KgbEntry {
+        path: "legacy.txt".into(),
+        kind: KgbEntryKind::File,
+        size: payload.len() as u64,
+        crc32: crc32fast::hash(&payload),
+        mtime: 0,
+        target: None,
+    }];
+    let header = encode_header_with_profile(3, false, None, None, &entries, 0).unwrap();
+    assert_eq!(&header[..8], krat_paq6::KGB_MAGIC);
+    let mut encoder = CmEncoder::new(Vec::new(), 3).unwrap();
+    encoder.compress(&payload).unwrap();
+    let body = encoder.finish().unwrap();
+    fs::write(&archive, [header.as_slice(), body.as_slice()].concat()).unwrap();
+    let mut reader = KgbReader::open(&archive, None).unwrap();
+    let out = dir.join("out");
+    reader
+        .extract(
+            &ExtractOptions::new(&out),
+            &ProgressSink::none(),
+            &CancelToken::new(),
+        )
+        .unwrap();
+    assert_eq!(fs::read(out.join("legacy.txt")).unwrap(), payload);
+    let _ = fs::remove_dir_all(&dir);
 }
