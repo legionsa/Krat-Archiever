@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
+pub mod edit;
 pub mod kgb;
+pub mod legacy;
 pub mod preview;
 pub mod rar;
 pub mod sevenz;
@@ -18,7 +20,12 @@ use krat_core::{
     ExtractReport, Format, KgbFlavor, OpenOptions, ProgressSink, Result, TestReport,
 };
 
+pub use edit::{
+    convert_archive, create_archive_volumes, delete_entries, rename_entry, ConvertOptions,
+    EditOptions,
+};
 pub use kgb::{KgbArchive, KgbLegacyArchive};
+pub use legacy::LegacyReader;
 pub use preview::{preview_entry, PreviewData};
 pub use rar::{rar_creator_available, rar_creator_path, RarReader};
 pub use sevenz::SevenZReader;
@@ -155,6 +162,9 @@ fn open_archive_source(
             _ => Ok(Box::new(KgbLegacyArchive::open(path, options)?)),
         },
         Format::Zpaq => open_zpaq(path, options),
+        Format::Lha | Format::Arj | Format::Zoo | Format::Arc | Format::Pak | Format::Cab => Ok(
+            Box::new(LegacyReader::open(path, options, detection.format)?),
+        ),
     }
 }
 
@@ -216,5 +226,14 @@ pub fn create_archive(
         Format::Kgb => kgb::create_kgb_archive(options, progress, cancel),
         Format::Rar => rar::create_rar(options, progress, cancel),
         Format::Zpaq => create_zpaq_dispatch(options, progress, cancel),
+        Format::Lha
+        | Format::Arj
+        | Format::Zoo
+        | Format::Arc
+        | Format::Pak
+        | Format::Cab => Err(krat_core::KratError::UnsupportedFeature(format!(
+            "creating {} archives is read-only in Krat; legacy formats are supported for extraction only. Choose ZIP, 7z, KGB or ZPAQ to create an archive.",
+            options.format.label()
+        ))),
     }
 }

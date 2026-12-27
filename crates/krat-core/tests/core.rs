@@ -2,9 +2,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use krat_core::{
-    analyze_path, analyze_paths, collect_sources, detect_magic, sanitize_entry_path,
-    AnalyzeOptions, BombGuard, CancelToken, CompressibilityTier, EntryMeta, KratError, Preset,
-    ProgressSink, SecurityLimits,
+    analyze_path, analyze_paths, collect_sources, detect_magic, sanitize_entry_path, sniff,
+    AnalyzeOptions, BombGuard, CancelToken, CompressibilityTier, EntryMeta, Format, KratError,
+    Preset, ProgressSink, SecurityLimits,
 };
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -97,7 +97,13 @@ fn bomb_guard_checks_ratio_and_total() {
 
 #[test]
 fn magic_detection_covers_all_formats() {
-    let cases: [(&[u8], &str); 9] = [
+    let mut lha = vec![0x00, 0x00];
+    lha.extend_from_slice(b"-lh0-");
+    lha.extend_from_slice(&[0u8; 16]);
+    let mut lzh = vec![0x00, 0x00];
+    lzh.extend_from_slice(b"-lz5-");
+    lzh.extend_from_slice(&[0u8; 16]);
+    let cases: [(&[u8], &str); 16] = [
         (b"PK\x03\x04rest", "zip"),
         (b"PK\x05\x06rest", "zip"),
         (b"7z\xbc\xaf\x27\x1c", "7z"),
@@ -107,6 +113,13 @@ fn magic_detection_covers_all_formats() {
         (b"KGB_arch -5", "kgb"),
         (b"KGB2something", "kgb"),
         (b"zPQ\x01", "zpaq"),
+        (b"MSCF\x00\x00\x00\x00", "cab"),
+        (b"\x00\x00-lh0-rest", "lha/lzh"),
+        (b"\x00\x00-lz5-rest", "lha/lzh"),
+        (b"\x60\xea\x00\x00rest", "arj"),
+        (b"\x1a\x0brest", "arc"),
+        (b"ZOO 2.10 Archive\x1a\x00\x00\xdc\xa7\xc4\xfd", "zoo"),
+        (b"\xdc\xa7\xc4\xfdrest", "zoo"),
     ];
     for (bytes, expected) in cases {
         let detection = detect_magic(bytes).unwrap();
@@ -118,6 +131,25 @@ fn magic_detection_covers_all_formats() {
         0x37, 0x6b, 0x53, 0x74, 0xa0, 0x31, 0x83, 0xd3, 0x8c, 0xb2, 0x28, 0xb0, 0xd3
     ])
     .is_ok());
+}
+
+#[test]
+fn sniff_relabels_arc_pak_by_extension() {
+    let tmp = temp_dir("sniff-pak");
+    let mut arc = vec![0x1a, 0x05];
+    arc.extend_from_slice(&[0u8; 64]);
+    let arc_path = tmp.join("legacy.arc");
+    let pak_path = tmp.join("legacy.pak");
+    fs::write(&arc_path, &arc).unwrap();
+    fs::write(&pak_path, &arc).unwrap();
+
+    assert_eq!(sniff(&arc_path).unwrap().format, Format::Arc);
+    assert_eq!(sniff(&pak_path).unwrap().format, Format::Pak);
+    assert_eq!(
+        sniff(&pak_path).unwrap().description,
+        "PAK archive (ARC-compatible header, .pak extension)"
+    );
+    let _ = fs::remove_dir_all(&tmp);
 }
 
 #[test]

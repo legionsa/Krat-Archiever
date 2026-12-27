@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use krat_core::{sniff, Format};
-use krat_formats::{list_archive, preview_entry};
+use krat_core::{sniff, CancelToken, ExtractOptions, Format, ProgressSink};
+use krat_formats::{extract_archive, list_archive, preview_entry, test_archive};
 
 struct Rng(u64);
 
@@ -107,6 +107,56 @@ fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     out
 }
 
+fn crc16(data: &[u8]) -> u16 {
+    let mut crc = 0u16;
+    for &byte in data {
+        crc ^= byte as u16;
+        for _ in 0..8 {
+            let mask = 0u16.wrapping_sub(crc & 1);
+            crc = (crc >> 1) ^ (0xA001 & mask);
+        }
+    }
+    crc
+}
+
+/// Build a valid stored LHA level-0 header (the same layout as the fixture).
+fn make_lha0(name: &str, data: &[u8]) -> Vec<u8> {
+    let fname = name.as_bytes();
+    let mut body = Vec::new();
+    body.extend_from_slice(b"-lh0-");
+    body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    body.extend_from_slice(&0x58421882u32.to_le_bytes());
+    body.extend_from_slice(&[0x20, 0x00]);
+    body.push(fname.len() as u8);
+    body.extend_from_slice(fname);
+    body.extend_from_slice(&crc16(data).to_le_bytes());
+    let csum = body.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte));
+    let mut out = Vec::new();
+    out.push(body.len() as u8);
+    out.push(csum);
+    out.extend_from_slice(&body);
+    out.extend_from_slice(data);
+    out.push(0x00);
+    out
+}
+
+/// Build a valid stored ARC entry using the fixture's 29-byte header layout.
+fn make_arc_stored(name: &str, data: &[u8]) -> Vec<u8> {
+    let fname = name.as_bytes();
+    let mut header = vec![0u8; 29];
+    header[0] = 0x1A;
+    header[1] = 0x02;
+    header[2..2 + fname.len()].copy_from_slice(fname);
+    header[15..19].copy_from_slice(&(data.len() as u32).to_le_bytes());
+    header[23..25].copy_from_slice(&crc16(data).to_le_bytes());
+    header[25..29].copy_from_slice(&(data.len() as u32).to_le_bytes());
+    let mut out = header;
+    out.extend_from_slice(data);
+    out.extend_from_slice(&[0x1A, 0x00]);
+    out
+}
+
 fn temp_dir(tag: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
     path.push(format!("krat_fuzz_smoke_{}_{}", std::process::id(), tag));
@@ -131,9 +181,9 @@ fn fuzz_smoke() {
 
     for i in 0..200usize {
         iterations += 1;
-        let kind = i % 9;
+        let kind = i % 14;
 
-        let data: Vec<u8> = match kind {
+        let mut data: Vec<u8> = match kind {
             0 => {
                 // Valid ZIP magic with a random tail (usually unparsable).
                 let mut d = b"PK\x03\x04".to_vec();
@@ -190,15 +240,65 @@ fn fuzz_smoke() {
                 d
             }
             7 => valid_zip.clone(), // real stored ZIP, incl. traversal names
+            8 => {
+                let n = rng.below(256);
+                make_lha0("f.txt", &rng.bytes(n))
+            } // valid stored LHA
+            9 => {
+                let n = rng.below(256);
+                make_arc_stored("f.txt", &rng.bytes(n))
+            } // valid stored ARC
+            10 => {
+                let mut d = b"MSCF\x00\x00\x00\x00".to_vec();
+                {
+                    let n = rng.below(128);
+                    d.extend(rng.bytes(n));
+                }
+                d
+            }
+            11 => {
+                let mut d = b"\x60\xea".to_vec();
+                {
+                    let n = rng.below(128);
+                    d.extend(rng.bytes(n));
+                }
+                d
+            }
+            12 => {
+                let mut d = b"ZOO 2.10 Archive".to_vec();
+                {
+                    let n = rng.below(128);
+                    d.extend(rng.bytes(n));
+                }
+                d
+            }
             _ => {
-                let n = rng.below(400);
-                rng.bytes(n)
-            } // fully random
+                let mut d = vec![0x1a, 0x0b]; // PAK Distilled
+                {
+                    let n = rng.below(128);
+                    d.extend(rng.bytes(n));
+                }
+                d
+            }
         };
+
+        // Occasionally corrupt a legacy archive to exercise truncation and
+        // checksum/CRC failure paths.
+        if (8..=13).contains(&kind) {
+            if rng.below(3) == 0 && !data.is_empty() {
+                data.truncate(rng.below(data.len() + 1));
+            }
+            if rng.below(3) == 0 && !data.is_empty() {
+                let index = rng.below(data.len());
+                data[index] ^= 1 << rng.below(8);
+            }
+        }
 
         // Occasionally use a traversal-style filename inside the temp dir.
         let name = if kind == 7 {
             format!("valid_{}.zip", i)
+        } else if kind == 13 {
+            format!("mut_{}.pak", i)
         } else {
             format!("mut_{}.bin", i)
         };
@@ -212,6 +312,22 @@ fn fuzz_smoke() {
             if info.format == Format::Zip || info.format == Format::SevenZip {
                 if let Some(entry) = info.files().next() {
                     let _ = preview_entry(&path, None, &entry.path, 1024);
+                }
+            } else if matches!(
+                info.format,
+                Format::Lha | Format::Arj | Format::Zoo | Format::Arc | Format::Pak | Format::Cab
+            ) {
+                // Exercise CRC/test and staging paths on whatever parses.
+                let _ = test_archive(&path, None, &ProgressSink::none(), &CancelToken::new());
+                if matches!(info.format, Format::Lha | Format::Arc | Format::Pak) {
+                    let out = dir.join("legacy_out");
+                    let _ = extract_archive(
+                        &path,
+                        None,
+                        &ExtractOptions::new(&out),
+                        &ProgressSink::none(),
+                        &CancelToken::new(),
+                    );
                 }
             }
         }

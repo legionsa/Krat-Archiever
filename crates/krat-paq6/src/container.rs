@@ -1,23 +1,24 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use krat_core::{
-    collect_sources, create_symlink, prepare_output_path, resolve_conflict_target,
-    sanitize_entry_path, system_time_to_unix, validate_symlink_target, ArchiveInfo, BombGuard,
-    CancelToken, CreateOptions, CreateReport, EntryMeta, ExtractOptions, ExtractReport, Format,
-    KratError, ProgressReporter, ProgressSink, Result, SecurityLimits, StagedFile, TestReport,
+    create_symlink, prepare_output_path, resolve_conflict_target, sanitize_entry_path,
+    validate_symlink_target, ArchiveInfo, BombGuard, CancelToken, CreateOptions, CreateReport,
+    EntryMeta, ExtractOptions, ExtractReport, Format, KratError, ProgressReporter, ProgressSink,
+    Result, SecurityLimits, StagedFile, TestReport,
 };
 
-use crate::codec::{CmDecoder, CmEncoder};
-use crate::crypto::{derive_key, random_16, sha256_16, ChunkDecryptReader, ChunkEncryptWriter};
+use crate::codec::CmDecoder;
+use crate::crypto::{derive_key, sha256_16, ChunkDecryptReader};
+use crate::v3::{create_kgb_v3, KgbV3Options, KgbV3Reader, KGB_MAGIC_V3};
 
 pub const KGB_MAGIC: &[u8; 8] = b"KRATKGB\x01";
 pub const KGB_MAGIC_V2: &[u8; 8] = b"KRATKGB\x02";
 pub const KGB_CODEC_PROFILE_V2: u8 = 1;
-const MAX_ENTRIES: usize = 4_000_000;
+pub(crate) const MAX_ENTRIES: usize = 4_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KgbEntryKind {
@@ -90,7 +91,7 @@ impl<R: Read> Read for TrackedReader<'_, R> {
     }
 }
 
-fn read_string<R: Read>(reader: &mut R) -> Result<String> {
+pub(crate) fn read_string<R: Read>(reader: &mut R) -> Result<String> {
     let mut len_buf = [0u8; 2];
     reader.read_exact(&mut len_buf)?;
     let len = u16::from_le_bytes(len_buf) as usize;
@@ -100,7 +101,7 @@ fn read_string<R: Read>(reader: &mut R) -> Result<String> {
         .map_err(|_| KratError::InvalidArchive("entry name is not valid UTF-8".into()))
 }
 
-fn write_string(out: &mut Vec<u8>, value: &str) -> Result<()> {
+pub(crate) fn write_string(out: &mut Vec<u8>, value: &str) -> Result<()> {
     let bytes = value.as_bytes();
     if bytes.len() > u16::MAX as usize {
         return Err(KratError::InvalidArchive(format!(
@@ -322,42 +323,17 @@ fn map_stream_error(err: KratError) -> KratError {
     }
 }
 
-enum KgbOutput {
-    Plain(File),
-    Encrypted(ChunkEncryptWriter<File>),
-}
-
-impl Write for KgbOutput {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        match self {
-            KgbOutput::Plain(file) => file.write(buf),
-            KgbOutput::Encrypted(enc) => enc.write(buf),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match self {
-            KgbOutput::Plain(file) => file.flush(),
-            KgbOutput::Encrypted(_) => Ok(()),
-        }
-    }
-}
-
-fn normalize_archive_name(name: &str) -> Result<String> {
-    let trimmed = name.trim_end_matches('/');
-    let path = sanitize_entry_path(trimmed)?;
-    let parts: Vec<String> = path
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().to_string())
-        .collect();
-    Ok(parts.join("/"))
-}
-
 pub struct KgbReader {
     path: PathBuf,
     header: KgbHeader,
     password: Option<String>,
     archive_size: u64,
+    backend: KgbReaderBackend,
+}
+
+enum KgbReaderBackend {
+    V1V2,
+    V3(Box<KgbV3Reader>),
 }
 
 impl KgbReader {
@@ -369,13 +345,26 @@ impl KgbReader {
                 "KGB archive path is not a file".into(),
             ));
         }
+        let archive_size = meta.len();
         let mut file = File::open(&path)?;
-        let header = parse_header(&mut file)?;
+        let mut magic = [0u8; 8];
+        file.read_exact(&mut magic)?;
+        let (header, backend) = if &magic == KGB_MAGIC_V3 {
+            drop(file);
+            let v3 = KgbV3Reader::open(&path, password.as_deref().map(|p| p.to_string()))?;
+            let header = v3.header().to_common();
+            (header, KgbReaderBackend::V3(Box::new(v3)))
+        } else {
+            file.seek(SeekFrom::Start(0))?;
+            let header = parse_header(&mut file)?;
+            (header, KgbReaderBackend::V1V2)
+        };
         Ok(Self {
             path,
             header,
             password: password.filter(|p| !p.is_empty()),
-            archive_size: meta.len(),
+            archive_size,
+            backend,
         })
     }
 
@@ -388,6 +377,9 @@ impl KgbReader {
     }
 
     pub fn info(&self) -> ArchiveInfo {
+        if let KgbReaderBackend::V3(v3) = &self.backend {
+            return v3.info(self.path.clone(), self.archive_size);
+        }
         let entries = self
             .header
             .entries
@@ -443,6 +435,18 @@ impl KgbReader {
     }
 
     pub fn extract(
+        &mut self,
+        options: &ExtractOptions,
+        progress: &ProgressSink,
+        cancel: &CancelToken,
+    ) -> Result<ExtractReport> {
+        if let KgbReaderBackend::V3(v3) = &mut self.backend {
+            return v3.extract(options, progress, cancel);
+        }
+        self.extract_v1v2(options, progress, cancel)
+    }
+
+    fn extract_v1v2(
         &mut self,
         options: &ExtractOptions,
         progress: &ProgressSink,
@@ -665,6 +669,13 @@ impl KgbReader {
     }
 
     pub fn test(&mut self, progress: &ProgressSink, cancel: &CancelToken) -> Result<TestReport> {
+        if let KgbReaderBackend::V3(v3) = &mut self.backend {
+            return v3.test(progress, cancel);
+        }
+        self.test_v1v2(progress, cancel)
+    }
+
+    fn test_v1v2(&mut self, progress: &ProgressSink, cancel: &CancelToken) -> Result<TestReport> {
         let started = Instant::now();
         cancel.check()?;
         let header = &self.header;
@@ -736,175 +747,9 @@ pub fn create_kgb(
     progress: &ProgressSink,
     cancel: &CancelToken,
 ) -> Result<CreateReport> {
-    let started = Instant::now();
-    cancel.check()?;
-    let level = options.effective_level().min(9);
-    let collection = collect_sources(&options.sources, &options.destination)?;
-
-    if let Some(parent) = options.destination.parent() {
-        if !parent.as_os_str().is_empty() && !parent.exists() {
-            fs::create_dir_all(parent)?;
-        }
-    }
-    if let Ok(meta) = fs::symlink_metadata(&options.destination) {
-        if meta.file_type().is_symlink() {
-            return Err(KratError::UnsafePath(format!(
-                "refusing to write an archive through symlink {}",
-                options.destination.display()
-            )));
-        }
-        if meta.is_dir() {
-            return Err(KratError::Other(format!(
-                "destination {} is a directory",
-                options.destination.display()
-            )));
-        }
-    }
-
-    let crc_reporter = ProgressReporter::new(
-        "create",
-        collection.total_bytes,
-        collection.file_count,
-        progress.clone(),
-    );
-    crc_reporter.set_stage("Checksumming inputs");
-    let mut buf = vec![0u8; 256 * 1024];
-    let mut entries: Vec<KgbEntry> = Vec::with_capacity(collection.entries.len());
-    let mut files_done = 0u32;
-
-    for source in &collection.entries {
-        cancel.check()?;
-        let mtime = fs::metadata(&source.source_path)
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .map(system_time_to_unix)
-            .unwrap_or(0);
-        let archive_path = normalize_archive_name(&source.archive_path)?;
-        if source.is_dir {
-            entries.push(KgbEntry {
-                path: archive_path,
-                kind: KgbEntryKind::Dir,
-                size: 0,
-                crc32: 0,
-                mtime,
-                target: None,
-            });
-            continue;
-        }
-        let mut file = File::open(&source.source_path)?;
-        let mut hasher = crc32fast::Hasher::new();
-        let mut size = 0u64;
-        loop {
-            cancel.check()?;
-            let n = file.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buf[..n]);
-            size += n as u64;
-            crc_reporter.add_bytes(n as u64, Some(&archive_path));
-        }
-        files_done += 1;
-        crc_reporter.set_files(files_done);
-        entries.push(KgbEntry {
-            path: archive_path,
-            kind: KgbEntryKind::File,
-            size,
-            crc32: hasher.finalize(),
-            mtime,
-            target: None,
-        });
-    }
-    crc_reporter.finish("Inputs checksummed");
-
-    let encrypted = options.effective_password().is_some();
-    let (salt, nonce_base, key) = if encrypted {
-        let salt = random_16()?;
-        let nonce = random_16()?;
-        let key = derive_key(options.effective_password().unwrap_or_default(), &salt)?;
-        (Some(salt), Some(nonce), Some(key))
-    } else {
-        (None, None, None)
+    let v3 = KgbV3Options {
+        level: options.effective_level().min(9),
+        ..KgbV3Options::default()
     };
-    let header_bytes = encode_header(level, encrypted, salt, nonce_base, &entries)?;
-    let body_len = header_bytes.len() - 16;
-    let header_hash = sha256_16(&header_bytes[..body_len]);
-
-    let result = (|| -> Result<()> {
-        let mut file = File::create(&options.destination)?;
-        file.write_all(&header_bytes)?;
-        let output = if let Some(key) = &key {
-            KgbOutput::Encrypted(ChunkEncryptWriter::new(
-                file,
-                key,
-                nonce_base.expect("nonce present when encrypted"),
-                header_hash,
-            )?)
-        } else {
-            KgbOutput::Plain(file)
-        };
-        let comp_reporter = ProgressReporter::new(
-            "create",
-            collection.total_bytes,
-            collection.file_count,
-            progress.clone(),
-        );
-        comp_reporter.set_stage(&format!(
-            "Compressing solid stream (PAQ6 lineage -m{level})"
-        ));
-        let mut encoder = CmEncoder::new_profile(output, level, KGB_CODEC_PROFILE_V2)?;
-        for source in &collection.entries {
-            if source.is_dir {
-                continue;
-            }
-            cancel.check()?;
-            let archive_path = normalize_archive_name(&source.archive_path)?;
-            let mut file = File::open(&source.source_path)?;
-            loop {
-                cancel.check()?;
-                let n = file.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                encoder.compress(&buf[..n])?;
-                comp_reporter.add_bytes(n as u64, Some(&archive_path));
-            }
-            comp_reporter.add_file();
-        }
-        comp_reporter.set_stage("Sealing archive");
-        let output = encoder.finish()?;
-        let file = match output {
-            KgbOutput::Plain(mut file) => {
-                file.flush()?;
-                file
-            }
-            KgbOutput::Encrypted(enc) => enc.finish()?,
-        };
-        file.sync_all()?;
-        comp_reporter.finish("Archive written");
-        Ok(())
-    })();
-
-    if let Err(err) = result {
-        let _ = fs::remove_file(&options.destination);
-        return Err(err);
-    }
-
-    let bytes_out = fs::metadata(&options.destination)?.len();
-    let ratio = if collection.total_bytes > 0 {
-        bytes_out as f64 / collection.total_bytes as f64
-    } else {
-        0.0
-    };
-    Ok(CreateReport {
-        format: Format::Kgb,
-        destination: options.destination.display().to_string(),
-        files: collection.file_count,
-        dirs: collection.dir_count,
-        bytes_in: collection.total_bytes,
-        bytes_out,
-        ratio,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-        warnings: collection.skipped,
-    })
+    create_kgb_v3(options, &v3, progress, cancel)
 }

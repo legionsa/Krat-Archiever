@@ -643,6 +643,50 @@ async function mockUpdate(jobId, request) {
   };
 }
 
+async function mockEdit(jobId, request, kind) {
+  const archive = String(request.archive || request.source || "");
+  if (archive.toLowerCase().endsWith(".rar")) throw "RAR archives are read-only";
+  if (archive.toLowerCase().includes("legacy")) throw "Legacy KGB archives are read-only";
+  const job = { cancelled: false };
+  mockJobs.set(jobId, job);
+  const steps = 3;
+  for (let i = 0; i <= steps; i += 1) {
+    if (job.cancelled) {
+      mockJobs.delete(jobId);
+      throw "operation cancelled";
+    }
+    const frac = i / steps;
+    mockEmit("krat://progress", {
+      job_id: jobId,
+      kind: "create",
+      stage: kind === "delete" ? "Deleting entries" : kind === "rename" ? "Renaming entry" : "Converting archive",
+      current_path: null,
+      bytes_done: Math.round(48000 * frac),
+      bytes_total: 48000,
+      files_done: Math.round(frac),
+      files_total: 1,
+      throughput_bps: 20 * 1024 * 1024,
+      eta_secs: (1 - frac) * 0.2,
+      elapsed_secs: frac * 0.2,
+      message: null,
+    });
+    await sleep(50);
+  }
+  mockJobs.delete(jobId);
+  const destination = request.destination || archive;
+  return {
+    format: "zip",
+    destination,
+    files: 1,
+    dirs: 0,
+    bytes_in: 48000,
+    bytes_out: 36000,
+    ratio: 0.75,
+    elapsed_ms: 160,
+    warnings: [],
+  };
+}
+
 async function mockExtract(jobId, request) {
   const info = state.archive.info || mockArchiveInfo(request.archive, request.password);
   await sleep(120);
@@ -1189,6 +1233,9 @@ export async function mockInvoke(cmd, args = {}) {
     return `/tmp/krat-open/${basename(args.entry || "entry.txt")}`;
   }
   if (cmd === "update_archive_cmd") return mockUpdate(args.jobId, args.request || {});
+  if (cmd === "delete_entries_cmd") return mockEdit(args.jobId, args.request || {}, "delete");
+  if (cmd === "rename_entry_cmd") return mockEdit(args.jobId, args.request || {}, "rename");
+  if (cmd === "convert_archive_cmd") return mockEdit(args.jobId, args.request || {}, "convert");
   if (cmd === "check_for_updates_cmd") return mockCheckForUpdates();
   if (cmd === "download_update_cmd") return mockDownloadUpdate(args.jobId, args);
   if (cmd === "open_downloaded_update_cmd") {

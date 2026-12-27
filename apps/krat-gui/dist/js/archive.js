@@ -23,11 +23,15 @@ import {
 } from "./util.js";
 import {
   checkConflicts,
+  convertArchive,
+  deleteEntries,
   extractAndOpen,
   getResource,
   invoke,
   pickArchive,
   pickFolder,
+  pickSave,
+  renameEntry,
   revealPath,
 } from "./bridge.js";
 import { errorPanelHtml, loadingPanelHtml, resultStats, rowIconSvg, warningNotes } from "./ui.js";
@@ -437,6 +441,88 @@ function selectedFileEntries() {
 
 function selectedCount() {
   return selectedFileEntries().length;
+}
+
+function selectedPaths() {
+  const info = state.archive.info;
+  if (!info) return [];
+  return info.entries
+    .filter((entry) => state.archive.selection.has(entry.path))
+    .map((entry) => entry.path);
+}
+
+export async function deleteSelectedEntries() {
+  const paths = selectedPaths();
+  if (!paths.length) {
+    showToast("Select one or more entries to delete.");
+    return;
+  }
+  if (!window.confirm(`Delete ${paths.length} selected entr${paths.length === 1 ? "y" : "ies"} from the archive?`)) {
+    return;
+  }
+  const jobId = newJobId();
+  try {
+    await deleteEntries(
+      {
+        archive: state.archive.path,
+        entries: paths,
+        password: state.archive.password || null,
+      },
+      jobId,
+    );
+    showToast(`Deleted ${paths.length} entr${paths.length === 1 ? "y" : "ies"}.`);
+    await openArchiveFromPath(state.archive.path, { keepDrawer: true });
+  } catch (err) {
+    showToast(errorMessage(err));
+  }
+}
+
+export async function renameSelectedEntry() {
+  const paths = selectedPaths();
+  if (paths.length !== 1) {
+    showToast("Select exactly one entry to rename.");
+    return;
+  }
+  const from = paths[0];
+  const to = window.prompt("New archive path", from);
+  if (!to || to === from) return;
+  const jobId = newJobId();
+  try {
+    await renameEntry(
+      {
+        archive: state.archive.path,
+        from,
+        to,
+        password: state.archive.password || null,
+      },
+      jobId,
+    );
+    showToast(`Renamed ${from} → ${to}.`);
+    await openArchiveFromPath(state.archive.path, { keepDrawer: true });
+  } catch (err) {
+    showToast(errorMessage(err));
+  }
+}
+
+export async function convertCurrentArchive() {
+  if (!state.archive.path) return;
+  const stem = basename(state.archive.path).replace(/\.[^.]+$/, "");
+  const destination = await pickSave(`${stem}.7z`, "7z", dirname(state.archive.path));
+  if (!destination) return;
+  const jobId = newJobId();
+  try {
+    await convertArchive(
+      {
+        source: state.archive.path,
+        destination,
+        sourcePassword: state.archive.password || null,
+      },
+      jobId,
+    );
+    showToast(`Converted to ${basename(destination)}.`);
+  } catch (err) {
+    showToast(errorMessage(err));
+  }
 }
 
 function extractBlocker() {

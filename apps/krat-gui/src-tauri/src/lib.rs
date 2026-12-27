@@ -1092,6 +1092,209 @@ async fn update_archive_cmd(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteRequest {
+    archive: String,
+    entries: Vec<String>,
+    level: Option<u8>,
+    preset: Option<String>,
+    password: Option<String>,
+    allow_symlinks: Option<bool>,
+}
+
+#[tauri::command]
+async fn delete_entries_cmd(
+    app: AppHandle,
+    request: DeleteRequest,
+    job_id: String,
+) -> Result<krat_core::CreateReport, String> {
+    if request.archive.is_empty() {
+        return Err("Open an archive first".into());
+    }
+    if request.entries.is_empty() {
+        return Err("Select at least one entry to delete".into());
+    }
+    let detection = krat_core::sniff(Path::new(&request.archive)).map_err(|e| e.to_string())?;
+    if detection.format == krat_core::Format::Rar {
+        return Err("RAR archives are read-only".into());
+    }
+    if detection.format == krat_core::Format::Kgb
+        && detection.kgb_flavor != Some(krat_core::KgbFlavor::Krat)
+    {
+        return Err("Legacy KGB archives are read-only".into());
+    }
+    let preset = if let Some(p) = request.preset.filter(|p| !p.is_empty()) {
+        let pr = parse_preset(&p)?;
+        if pr.format() != detection.format {
+            return Err("preset format does not match archive format".to_string());
+        }
+        Some(pr)
+    } else {
+        None
+    };
+    let options = krat_formats::EditOptions {
+        level: request.level.map(|l| l.min(9)),
+        preset,
+        password: non_empty(request.password),
+        allow_symlinks: request.allow_symlinks.unwrap_or(false),
+        limits: krat_core::SecurityLimits::default(),
+    };
+    let archive = PathBuf::from(&request.archive);
+    let entries = request.entries;
+    let cancel = app.state::<AppState>().start_job(&job_id);
+    let sink = progress_sink(&app, &job_id);
+    let app_handle = app.clone();
+    let job = job_id.clone();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        krat_formats::delete_entries(&archive, &entries, &options, &sink, &cancel)
+    })
+    .await;
+    app_handle.state::<AppState>().finish_job(&job);
+    match joined {
+        Ok(Ok(report)) => Ok(report),
+        Ok(Err(err)) => Err(err.to_string()),
+        Err(err) => Err(format!("delete task failed: {err}")),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RenameRequest {
+    archive: String,
+    from: String,
+    to: String,
+    level: Option<u8>,
+    preset: Option<String>,
+    password: Option<String>,
+    allow_symlinks: Option<bool>,
+}
+
+#[tauri::command]
+async fn rename_entry_cmd(
+    app: AppHandle,
+    request: RenameRequest,
+    job_id: String,
+) -> Result<krat_core::CreateReport, String> {
+    if request.archive.is_empty() {
+        return Err("Open an archive first".into());
+    }
+    if request.from.is_empty() || request.to.is_empty() {
+        return Err("Both the current and new names are required".into());
+    }
+    let detection = krat_core::sniff(Path::new(&request.archive)).map_err(|e| e.to_string())?;
+    if detection.format == krat_core::Format::Rar {
+        return Err("RAR archives are read-only".into());
+    }
+    if detection.format == krat_core::Format::Kgb
+        && detection.kgb_flavor != Some(krat_core::KgbFlavor::Krat)
+    {
+        return Err("Legacy KGB archives are read-only".into());
+    }
+    let preset = if let Some(p) = request.preset.filter(|p| !p.is_empty()) {
+        let pr = parse_preset(&p)?;
+        if pr.format() != detection.format {
+            return Err("preset format does not match archive format".to_string());
+        }
+        Some(pr)
+    } else {
+        None
+    };
+    let options = krat_formats::EditOptions {
+        level: request.level.map(|l| l.min(9)),
+        preset,
+        password: non_empty(request.password),
+        allow_symlinks: request.allow_symlinks.unwrap_or(false),
+        limits: krat_core::SecurityLimits::default(),
+    };
+    let archive = PathBuf::from(&request.archive);
+    let from = request.from;
+    let to = request.to;
+    let cancel = app.state::<AppState>().start_job(&job_id);
+    let sink = progress_sink(&app, &job_id);
+    let app_handle = app.clone();
+    let job = job_id.clone();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        krat_formats::rename_entry(&archive, &from, &to, &options, &sink, &cancel)
+    })
+    .await;
+    app_handle.state::<AppState>().finish_job(&job);
+    match joined {
+        Ok(Ok(report)) => Ok(report),
+        Ok(Err(err)) => Err(err.to_string()),
+        Err(err) => Err(format!("rename task failed: {err}")),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConvertRequest {
+    source: String,
+    destination: String,
+    format: Option<String>,
+    preset: Option<String>,
+    level: Option<u8>,
+    source_password: Option<String>,
+    dest_password: Option<String>,
+    allow_symlinks: Option<bool>,
+}
+
+#[tauri::command]
+async fn convert_archive_cmd(
+    app: AppHandle,
+    request: ConvertRequest,
+    job_id: String,
+) -> Result<krat_core::CreateReport, String> {
+    if request.source.is_empty() || request.destination.is_empty() {
+        return Err("Choose a source archive and a destination file".into());
+    }
+    let dest_format = match request.format.as_deref().filter(|f| !f.is_empty()) {
+        Some("zip") => Some(krat_core::Format::Zip),
+        Some("7z") | Some("7zip") => Some(krat_core::Format::SevenZip),
+        Some("kgb") => Some(krat_core::Format::Kgb),
+        Some("zpaq") => Some(krat_core::Format::Zpaq),
+        Some("rar") => return Err("RAR creation is not supported".into()),
+        Some(other) => return Err(format!("unknown destination format '{other}'")),
+        None => krat_core::Format::from_path(Path::new(&request.destination)),
+    };
+    let preset = if let Some(p) = request.preset.filter(|p| !p.is_empty()) {
+        let pr = parse_preset(&p)?;
+        if let Some(fmt) = dest_format {
+            if pr.format() != fmt {
+                return Err("preset format does not match destination format".to_string());
+            }
+        }
+        Some(pr)
+    } else {
+        None
+    };
+    let options = krat_formats::ConvertOptions {
+        source_password: non_empty(request.source_password),
+        dest_password: non_empty(request.dest_password),
+        format: dest_format,
+        preset,
+        level: request.level.map(|l| l.min(9)),
+        allow_symlinks: request.allow_symlinks.unwrap_or(false),
+        limits: krat_core::SecurityLimits::default(),
+    };
+    let source = PathBuf::from(&request.source);
+    let destination = PathBuf::from(&request.destination);
+    let cancel = app.state::<AppState>().start_job(&job_id);
+    let sink = progress_sink(&app, &job_id);
+    let app_handle = app.clone();
+    let job = job_id.clone();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        krat_formats::convert_archive(&source, &destination, &options, &sink, &cancel)
+    })
+    .await;
+    app_handle.state::<AppState>().finish_job(&job);
+    match joined {
+        Ok(Ok(report)) => Ok(report),
+        Ok(Err(err)) => Err(err.to_string()),
+        Err(err) => Err(format!("convert task failed: {err}")),
+    }
+}
+
 #[tauri::command]
 fn cancel_job(app: AppHandle, job_id: String) {
     app.state::<AppState>().cancel_job(&job_id);
@@ -1337,6 +1540,9 @@ pub fn run() {
             check_conflicts_cmd,
             extract_and_open_cmd,
             update_archive_cmd,
+            delete_entries_cmd,
+            rename_entry_cmd,
+            convert_archive_cmd,
             take_pending_request,
             analyze_paths_cmd,
             create_archive_cmd,

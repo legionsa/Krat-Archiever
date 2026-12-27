@@ -79,6 +79,14 @@ pub fn update_archive(
         Format::Rar => Err(KratError::UnsupportedFeature(
             "RAR archives cannot be updated: creating or modifying .rar is intentionally unsupported (proprietary algorithm)".into(),
         )),
+        Format::Lha
+        | Format::Arj
+        | Format::Zoo
+        | Format::Arc
+        | Format::Pak
+        | Format::Cab => Err(KratError::UnsupportedFeature(format!(
+            "{} archives cannot be updated: legacy formats are read-only in Krat; extract and re-pack with a supported format instead", detection.format
+        ))),
     }
 }
 

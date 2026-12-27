@@ -11,8 +11,9 @@ use krat_core::{
     SecurityLimits, TestReport,
 };
 use krat_formats::{
-    create_archive, extract_archive, list_archive, split_archive, test_archive, update_archive,
-    SplitOptions, UpdateOptions,
+    convert_archive, create_archive, create_archive_volumes, delete_entries, extract_archive,
+    list_archive, rename_entry, split_archive, test_archive, update_archive, ConvertOptions,
+    EditOptions, SplitOptions, UpdateOptions,
 };
 mod bench;
 
@@ -71,6 +72,19 @@ enum Command {
         about = "Add or update entries in an existing archive"
     )]
     Update(UpdateArgs),
+    #[command(
+        name = "d",
+        visible_alias = "delete",
+        about = "Delete entries from an existing archive"
+    )]
+    Delete(DeleteArgs),
+    #[command(name = "rename", about = "Rename an entry in an existing archive")]
+    Rename(RenameArgs),
+    #[command(
+        name = "convert",
+        about = "Convert or repack an archive to another format"
+    )]
+    Convert(ConvertArgs),
     #[command(
         name = "split",
         about = "Split an archive into numbered parts (.001, .002, ...)"
@@ -232,6 +246,77 @@ struct CreateArgs {
         help = "Codec level: KGB -m0..-m9, 7z/ZIP 0..9, ZPAQ 0..5"
     )]
     level: Option<u8>,
+    #[arg(
+        long = "volume-size",
+        value_name = "SIZE",
+        help = "Create split volumes of at most SIZE each (e.g. 64MiB)"
+    )]
+    volume_size: Option<String>,
+}
+
+#[derive(Args)]
+struct DeleteArgs {
+    #[arg(value_name = "ARCHIVE")]
+    archive: PathBuf,
+    #[arg(required = true, value_name = "ENTRY")]
+    entries: Vec<String>,
+    #[arg(
+        short = 'm',
+        long,
+        value_name = "0-9",
+        help = "Codec level override (0-9)"
+    )]
+    level: Option<u8>,
+    #[arg(long, value_enum, help = "Preset override (must match archive format)")]
+    preset: Option<PresetArg>,
+}
+
+#[derive(Args)]
+struct RenameArgs {
+    #[arg(value_name = "ARCHIVE")]
+    archive: PathBuf,
+    #[arg(value_name = "FROM")]
+    from: String,
+    #[arg(value_name = "TO")]
+    to: String,
+    #[arg(
+        short = 'm',
+        long,
+        value_name = "0-9",
+        help = "Codec level override (0-9)"
+    )]
+    level: Option<u8>,
+    #[arg(long, value_enum, help = "Preset override (must match archive format)")]
+    preset: Option<PresetArg>,
+}
+
+#[derive(Args)]
+struct ConvertArgs {
+    #[arg(value_name = "SOURCE")]
+    source: PathBuf,
+    #[arg(value_name = "OUTPUT")]
+    output: PathBuf,
+    #[arg(
+        long,
+        value_enum,
+        help = "Destination format (overrides extension inference)"
+    )]
+    format: Option<FormatArg>,
+    #[arg(long, value_enum, help = "Destination preset")]
+    preset: Option<PresetArg>,
+    #[arg(
+        short = 'm',
+        long,
+        value_name = "0-9",
+        help = "Codec level override (0-9)"
+    )]
+    level: Option<u8>,
+    #[arg(
+        long = "new-password",
+        value_name = "PASSWORD",
+        help = "Password for the destination archive (source uses --password)"
+    )]
+    new_password: Option<String>,
 }
 
 #[derive(Args)]
@@ -768,45 +853,268 @@ fn run() -> i32 {
                     return 1;
                 }
             }
+            let volume_size = match args.volume_size.as_deref() {
+                Some(text) => match parse_size(text) {
+                    Ok(value) => Some(value),
+                    Err(message) => {
+                        eprintln!("error: {message}");
+                        return 1;
+                    }
+                },
+                None => None,
+            };
             let mut options = CreateOptions::new(args.sources, &args.output, format);
             options.preset = preset;
             options.level = args.level;
             options.password = password;
             let progress = CliProgress::new(!cli.quiet && !cli.json);
-            let result = create_archive(&options, &progress.sink(), &CancelToken::new());
+            if let Some(size) = volume_size {
+                let result =
+                    create_archive_volumes(&options, size, &progress.sink(), &CancelToken::new());
+                progress.finish_line();
+                match result {
+                    Ok(parts) => {
+                        if cli.json {
+                            let items: Vec<serde_json::Value> = parts
+                                .iter()
+                                .map(|path| {
+                                    let size =
+                                        std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                                    serde_json::json!({
+                                        "path": path.display().to_string(),
+                                        "size": size,
+                                    })
+                                })
+                                .collect();
+                            println!("{}", serde_json::to_string_pretty(&items).unwrap());
+                        } else {
+                            println!("{{ krat create }}");
+                            for path in &parts {
+                                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                                println!("{}  {}", path.display(), human_bytes(size));
+                            }
+                            println!("Created {} split volumes", parts.len());
+                        }
+                        0
+                    }
+                    Err(err) => {
+                        eprintln!("error: {err}");
+                        1
+                    }
+                }
+            } else {
+                let result = create_archive(&options, &progress.sink(), &CancelToken::new());
+                progress.finish_line();
+                match result {
+                    Ok(report) => {
+                        if cli.json {
+                            println!("{}", serde_json::to_string_pretty(&report).unwrap());
+                        } else {
+                            println!("{{ krat create }}");
+                            println!(
+                                "Wrote       {} · {} · {} → {} ({:.1}%) in {} ms",
+                                report.destination,
+                                report.format.label(),
+                                human_bytes(report.bytes_in),
+                                human_bytes(report.bytes_out),
+                                if report.bytes_in > 0 {
+                                    report.bytes_out as f64 / report.bytes_in as f64 * 100.0
+                                } else {
+                                    0.0
+                                },
+                                report.elapsed_ms
+                            );
+                            println!(
+                                "Contents    {} files · {} folders{}",
+                                report.files,
+                                report.dirs,
+                                if options.password.is_some() {
+                                    " · encrypted"
+                                } else {
+                                    ""
+                                }
+                            );
+                            for warning in &report.warnings {
+                                println!("! {warning}");
+                            }
+                        }
+                        0
+                    }
+                    Err(err) => {
+                        eprintln!("error: {err}");
+                        1
+                    }
+                }
+            }
+        }
+        Command::Delete(args) => {
+            let detection = match krat_core::sniff(&args.archive) {
+                Ok(d) => d,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 1;
+                }
+            };
+            if let Some(preset_arg) = args.preset {
+                let preset = preset_arg.into_preset();
+                if preset.format() != detection.format {
+                    eprintln!(
+                        "error: --preset {} is a {} archive but the archive is {}",
+                        preset.id(),
+                        preset.format().label(),
+                        detection.format.label()
+                    );
+                    return 1;
+                }
+            }
+            let options = EditOptions {
+                level: args.level,
+                preset: args.preset.map(|p| p.into_preset()),
+                password,
+                ..EditOptions::default()
+            };
+            let progress = CliProgress::new(!cli.quiet && !cli.json);
+            let result = delete_entries(
+                &args.archive,
+                &args.entries,
+                &options,
+                &progress.sink(),
+                &CancelToken::new(),
+            );
             progress.finish_line();
             match result {
                 Ok(report) => {
                     if cli.json {
                         println!("{}", serde_json::to_string_pretty(&report).unwrap());
                     } else {
-                        println!("{{ krat create }}");
+                        println!("{{ krat delete }}");
                         println!(
-                            "Wrote       {} · {} · {} → {} ({:.1}%) in {} ms",
+                            "Updated    {} · {} · {} → {} in {} ms",
                             report.destination,
                             report.format.label(),
                             human_bytes(report.bytes_in),
                             human_bytes(report.bytes_out),
-                            if report.bytes_in > 0 {
-                                report.bytes_out as f64 / report.bytes_in as f64 * 100.0
-                            } else {
-                                0.0
-                            },
                             report.elapsed_ms
                         );
                         println!(
-                            "Contents    {} files · {} folders{}",
-                            report.files,
-                            report.dirs,
-                            if options.password.is_some() {
-                                " · encrypted"
-                            } else {
-                                ""
-                            }
+                            "Contents   {} files · {} folders",
+                            report.files, report.dirs
                         );
-                        for warning in &report.warnings {
-                            println!("! {warning}");
-                        }
+                    }
+                    0
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    1
+                }
+            }
+        }
+        Command::Rename(args) => {
+            let detection = match krat_core::sniff(&args.archive) {
+                Ok(d) => d,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 1;
+                }
+            };
+            if let Some(preset_arg) = args.preset {
+                let preset = preset_arg.into_preset();
+                if preset.format() != detection.format {
+                    eprintln!(
+                        "error: --preset {} is a {} archive but the archive is {}",
+                        preset.id(),
+                        preset.format().label(),
+                        detection.format.label()
+                    );
+                    return 1;
+                }
+            }
+            let options = EditOptions {
+                level: args.level,
+                preset: args.preset.map(|p| p.into_preset()),
+                password,
+                ..EditOptions::default()
+            };
+            let progress = CliProgress::new(!cli.quiet && !cli.json);
+            let result = rename_entry(
+                &args.archive,
+                &args.from,
+                &args.to,
+                &options,
+                &progress.sink(),
+                &CancelToken::new(),
+            );
+            progress.finish_line();
+            match result {
+                Ok(report) => {
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&report).unwrap());
+                    } else {
+                        println!("{{ krat rename }}");
+                        println!(
+                            "Renamed    {} → {} in {} ms",
+                            args.from, args.to, report.elapsed_ms
+                        );
+                    }
+                    0
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    1
+                }
+            }
+        }
+        Command::Convert(args) => {
+            let dest_format = match (args.format, args.preset, Format::from_path(&args.output)) {
+                (Some(f), _, _) => Some(f.into_format()),
+                (None, Some(p), _) => Some(p.into_preset().format()),
+                (None, None, inferred) => inferred,
+            };
+            let preset = args.preset.map(|p| p.into_preset());
+            if let (Some(p), Some(f)) = (preset, dest_format) {
+                if p.format() != f {
+                    eprintln!(
+                        "error: --preset {} is a {} archive but --format {} was requested",
+                        p.id(),
+                        p.format().label(),
+                        f.label()
+                    );
+                    return 1;
+                }
+            }
+            let options = ConvertOptions {
+                source_password: password,
+                dest_password: args.new_password.filter(|p| !p.is_empty()),
+                format: dest_format,
+                preset,
+                level: args.level,
+                allow_symlinks: false,
+                limits: SecurityLimits::default(),
+            };
+            let progress = CliProgress::new(!cli.quiet && !cli.json);
+            let result = convert_archive(
+                &args.source,
+                &args.output,
+                &options,
+                &progress.sink(),
+                &CancelToken::new(),
+            );
+            progress.finish_line();
+            match result {
+                Ok(report) => {
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&report).unwrap());
+                    } else {
+                        println!("{{ krat convert }}");
+                        println!(
+                            "Converted  {} → {} · {} · {} → {} in {} ms",
+                            args.source.display(),
+                            args.output.display(),
+                            report.format.label(),
+                            human_bytes(report.bytes_in),
+                            human_bytes(report.bytes_out),
+                            report.elapsed_ms
+                        );
                     }
                     0
                 }

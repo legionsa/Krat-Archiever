@@ -37,6 +37,7 @@ zip = { version = "9.10.1", features = ["rayon"] }
 sevenz-rust2 = "0.30.0"
 rarchive = "0.1.2"
 zpaq_rs = "1.0.4"
+unarc-rs = { version = "0.8.1", default-features = false }
 tauri = { version = "2.13", features = [] }
 tauri-build = { version = "2.8", features = [] }
 rfd = "0.18"

@@ -9,6 +9,71 @@ use sha2::{Digest, Sha256};
 pub const AEAD_CHUNK: usize = 1024 * 1024;
 pub const AEAD_TAG: usize = 16;
 
+/// Nonce length for XChaCha20-Poly1305 (192-bit nonce).
+pub const NONCE_LEN: usize = 24;
+/// Poly1305 tag length appended to every encrypted block.
+pub const AEAD_TAG_LEN: usize = 16;
+
+/// Encrypt a single v3 block. The nonce is `nonce_base || block_index (LE u64)`.
+/// The AAD binds `header_hash || block_index (LE u64) || raw_len (LE u64)` so
+/// ciphertext cannot be swapped between blocks or archives.
+pub fn encrypt_block(
+    key: &[u8; 32],
+    nonce_base: &[u8; 16],
+    header_hash: &[u8; 16],
+    block_index: u64,
+    raw_len: u64,
+    plaintext: &[u8],
+) -> Result<Vec<u8>> {
+    let cipher = make_cipher(key)?;
+    let nonce = XNonce::from(make_nonce(nonce_base, block_index));
+    let mut aad = [0u8; 32];
+    aad[..16].copy_from_slice(header_hash);
+    aad[16..24].copy_from_slice(&block_index.to_le_bytes());
+    aad[24..32].copy_from_slice(&raw_len.to_le_bytes());
+    cipher
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| KratError::Codec("AEAD encryption failed".into()))
+}
+
+/// Decrypt a single v3 block, authenticating nonce and AAD.
+pub fn decrypt_block(
+    key: &[u8; 32],
+    nonce_base: &[u8; 16],
+    header_hash: &[u8; 16],
+    block_index: u64,
+    raw_len: u64,
+    ciphertext: &[u8],
+) -> Result<Vec<u8>> {
+    let cipher = make_cipher(key)?;
+    let nonce = XNonce::from(make_nonce(nonce_base, block_index));
+    let mut aad = [0u8; 32];
+    aad[..16].copy_from_slice(header_hash);
+    aad[16..24].copy_from_slice(&block_index.to_le_bytes());
+    aad[24..32].copy_from_slice(&raw_len.to_le_bytes());
+    cipher
+        .decrypt(
+            &nonce,
+            Payload {
+                msg: ciphertext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| {
+            if block_index == 0 {
+                KratError::WrongPassword
+            } else {
+                KratError::InvalidArchive(format!("block {block_index} failed authentication"))
+            }
+        })
+}
+
 pub fn sha256_16(data: &[u8]) -> [u8; 16] {
     let digest = Sha256::digest(data);
     let mut out = [0u8; 16];

@@ -22,3 +22,4 @@ zpaq_rs = { workspace = true, optional = true }
 rayon.workspace = true
 crc32fast.workspace = true
 serde.workspace = true
+unarc-rs.workspace = true

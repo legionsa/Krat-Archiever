@@ -40,7 +40,7 @@ A memory-safe Rust successor to **KGB Archiver**, with a Tauri 2 desktop app and
 
 Krat reads and writes everyday archives and extreme-compression tiers in one place. Before a slow job starts, it measures entropy, estimates duplicate content, predicts the output size and shows the peak RAM you need to compress **and** to extract later. Extraction is guarded against path traversal, symlink escapes and decompression bombs.
 
-> **Status:** v0.3.0 (latest stable release). The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder/preview, signed Installer Builder, updater, split volumes, benchmark, fuzz harness and desktop GUI all build and run. The `main` branch also contains unreleased changes: the KGB v2 container (`KRATKGB\x02`) and RAR hidden from GUI archive creation. See [Current limits](#current-limits) for remaining gaps, [What's new since v0.3.0](#whats-new-since-v030-unreleased) and [What's new in v0.3.0](#whats-new-in-v030).
+> **Status:** v0.3.0 (latest stable release). The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder/preview, signed Installer Builder, updater, split volumes, benchmark, fuzz harness and desktop GUI all build and run. The `main` branch also contains unreleased 0.4.0 work: the KGB v3 block container (`KRATKGB\x03`), read-only legacy readers (LHA/LZH, ARJ, ZOO, ARC/PAK, CAB), archive delete/rename/convert and multi-volume creation, plus RAR hidden from GUI archive creation. See [Current limits](#current-limits) for remaining gaps, [What's new since v0.3.0](#whats-new-since-v030-unreleased) and [What's new in v0.3.0](#whats-new-in-v030).
 
 ![Krat desktop window, preview build with sample data](./docs/screenshot-shell.png)
 
@@ -59,8 +59,12 @@ Latest release: [v0.3.0](https://github.com/legionsa/Krat-Archiever/releases/tag
 
 ## What's new since v0.3.0 (unreleased)
 
+* **KGB v3 block container (`KRATKGB\x03`):** new KGB archives are split into independent blocks (default 1 MiB), compressed in parallel with rayon, and carry per-block CRC-32 plus a block index. Optional Reed–Solomon parity blocks (0–4 per 255-block stripe) recover corrupted blocks; optional per-block XChaCha20-Poly1305 encryption uses Argon2id. Existing `KRATKGB\x01`/`\x02` archives remain readable. See [`docs/KGB_V3_FORMAT.md`](./docs/KGB_V3_FORMAT.md).
+* **Legacy format readers (read-only):** LHA/LZH, ARJ, ZOO, ARC, PAK and CAB archives can be listed, tested, previewed and extracted through `unarc-rs` with Krat's path sanitizer, bomb guard, conflict policies and staging. Creation/update of these formats is refused; see [`docs/LEGACY_FORMATS_ROADMAP.md`](./docs/LEGACY_FORMATS_ROADMAP.md).
+* **Archive editing and conversion:** `krat d/delete`, `krat rename`, `krat convert` and `krat c --volume-size SIZE` (plus GUI Command → Delete selected entries / Rename selected entry / Convert archive) edit archives atomically via staged extraction + rewrite. RAR and legacy formats stay read-only.
 * **RAR creation hidden from the GUI archive options:** RAR is no longer offered in the Add drawer; extraction stays fully available (independent `rarchive` plus external `rar` fallback for legacy/advanced RAR features). An optional external RAR CLI backend remains available through the CLI (`krat c --format rar`) when a licensed `rar` is installed; it is not bundled due to RARLAB licensing.
-* **KGB v2 codec profile:** Krat writes new KGB archives with `KRATKGB\x02` and a tuned codec profile that adds order-5/order-7 context models for levels 1–9 (with matching memory-budget accounting). Existing `KRATKGB\x01` v1 archives remain decodable with the original profile, verified by a v1-compatibility test.
+* **KGB v2 codec profile:** Krat's v2/v3 codec profile adds order-5/order-7 context models for levels 1–9 (with matching memory-budget accounting); v1 archives remain decodable with the original profile.
+* **Legacy KGB status:** `.kge` archives are detected and refused with a clear message; KGB2 PAQ1–PAQ5/PAQ7 remain refused (PAQ6/stored and KGB2 AES stored/PAQ6 are supported). See [`docs/LEGACY_KGB_COMPATIBILITY.md`](./docs/LEGACY_KGB_COMPATIBILITY.md).
 
 ## What's new in v0.3.0
 
@@ -93,7 +97,12 @@ Latest release: [v0.3.0](https://github.com/legionsa/Krat-Archiever/releases/tag
 | **`.zip`** | Yes | Yes | Deflate output with selectable level, ZIP64, WinZip AES-256 and ZipCrypto on read. Reads Stored, Deflate, Bzip2, Zstd, LZMA, XZ and PPMd entries. |
 | **`.7z`** | Yes | Yes | Solid LZMA2 writing with optional AES-256 and encrypted headers. Reads LZMA, LZMA2, PPMd and BZip2 streams. |
 | **`.rar`** | Yes | CLI only via installed WinRAR/RAR CLI (`rar` or `KRAT_RAR_BIN`; not bundled; hidden in the GUI) | Reads RAR 1.5–5.x, solid streams, RAR methods store/LZ/PPMd/audio, RAR5 filters, AES-128/256 and volumes through the independent MIT pure-Rust `rarchive`; unsupported RAR 1.3/1.4, custom RarVM, PKWARE strong encryption and >4 GB dictionaries fall back to the external `rar` CLI (staged, sanitized extraction) when installed. CLI creation via external `rar` (`-ma5`, levels m0–m5, `-hp` header-encrypted passwords); native RAR creation is not included (RARLAB license). See [`docs/RAR_COMPATIBILITY.md`](./docs/RAR_COMPATIBILITY.md). |
-| **`.kgb`** | Yes (Krat v1/v2; legacy KGB 1.x; KGB2 PAQ6/stored, plus KGB2 AES-encrypted stored/PAQ6 with password) | Yes (Krat v2 container; v1 archives still readable) | Clean-room Rust context-mixing codec with `-m0` to `-m9` memory presets and optional XChaCha20-Poly1305 (Argon2id) encryption. New archives use `KRATKGB\x02` with the tuned v2 profile; `KRATKGB\x01` v1 archives decode with the original profile. A read-only compatibility reader decodes legacy `KGB_arch -N`, KGB2 PAQ6/stored archives and KGB2 AES-256 encrypted stored/PAQ6 payloads (checksum-verified). |
+| **`.kgb`** | Yes (Krat v1/v2/v3; legacy KGB 1.x; KGB2 PAQ6/stored, plus KGB2 AES-encrypted stored/PAQ6 with password) | Yes (Krat v3 block container; v1/v2 archives still readable) | Clean-room Rust context-mixing codec with `-m0` to `-m9` memory presets and optional XChaCha20-Poly1305 (Argon2id) encryption. New archives use `KRATKGB\x03` (parallel blocks, per-block CRC, optional Reed–Solomon parity recovery, optional per-block encryption); `KRATKGB\x01`/`\x02` decode with the original/v2 profiles. A read-only compatibility reader decodes legacy `KGB_arch -N`, KGB2 PAQ6/stored archives and KGB2 AES-256 encrypted stored/PAQ6 payloads (checksum-verified). |
+| **`.lha` / `.lzh`** | Yes (read-only) | No | LHA/LZH stored `-lh0-` and common methods via `unarc-rs`; shared Krat security guards. |
+| **`.arj`** | Yes (read-only) | No | ARJ stored and compressed methods via `unarc-rs`; read-only. |
+| **`.zoo`** | Yes (read-only) | No | ZOO stored entries via `unarc-rs`; read-only. |
+| **`.arc` / `.pak`** | Yes (read-only) | No | ARC/PAK stored, crunched and distilled methods via `unarc-rs`; read-only. |
+| **`.cab`** | Yes (read-only) | No | Microsoft Cabinet stored and MSZIP entries via `unarc-rs`; read-only. |
 | **`.zpaq`** | Yes (with `zpaq` feature) | Yes | JIDAC archives through `zpaq_rs` wrapping `libzpaq`, including native `-key` encryption. Enabled by default in the desktop app. |
 
 ### Krat-specific features
@@ -182,6 +191,12 @@ krat c ./logs --preset balanced   -o logs.7z -p "password"
 krat a logs.zip ./new-notes.txt ./logs/app.log
 krat a ./logs.7z ./new-folder -m 1
 
+# Edit archives: delete/rename entries, convert formats, create split volumes directly
+krat d logs.zip "logs/old.txt"
+krat rename logs.zip "logs/old.txt" "logs/new.txt"
+krat convert logs.7z logs.kgb -m 3
+krat c ./logs --preset legacy-kgb -o logs.kgb --volume-size 64MiB
+
 # Conflict policies on extract: overwrite (default), skip, rename
 krat x archive.zip -o ./output --conflict skip
 krat x archive.zip -o ./output --conflict rename
@@ -204,8 +219,9 @@ krat --quiet t archive.kgb
 
 Global flags: `-p/--password` (or `KRAT_PASSWORD`), `--json`, `-q/--quiet`.
 Extract flags: `-o/--output`, `--select <ENTRY>` (repeatable), `--conflict overwrite|skip|rename`, `--no-overwrite` (legacy alias for skip), `--allow-symlinks`, `--max-total-mb`, `--max-ratio`.
-Create flags: `-o/--output`, `--preset compatible|balanced|extreme|legacy-kgb`, `--format zip|7z|kgb|zpaq`, `-m/--level 0..9`.
+Create flags: `-o/--output`, `--preset compatible|balanced|extreme|legacy-kgb`, `--format zip|7z|kgb|zpaq`, `-m/--level 0..9`, `--volume-size SIZE`.
 Update (`a` / `add` / `update`) flags: positional archive + paths, `-m/--level`, `--preset` (must match the archive format).
+Edit flags: `d/delete ARCHIVE ENTRY...`, `rename ARCHIVE FROM TO`, `convert SOURCE OUTPUT [--format] [--preset] [-m] [--new-password]`.
 Split flags: positional archive, `--parts N`, `--size HUMAN` (e.g. `64MiB`), `--output-base PATH`, `--remove`.
 Bench flags: optional paths, `--formats zip,7z,kgb,zpaq`, `--level 0..9`.
 
@@ -291,14 +307,14 @@ krat/
 * `krat-formats` detects the format from magic bytes via `krat_core::sniff`, dispatches to a per-format reader, shares extraction security checks and conflict policy handling, joins split `.001` parts transparently, handles add/update (`update.rs`), splitting (`split.rs`) and Quick Look preview (`preview.rs`). The CLI and Tauri commands never write archive-specific code.
 * **ZIP creation runs in parallel** through `zip`'s rayon-backed writer when unencrypted and level > 0, falling back to the sequential path for encrypted archives. The codec hot loops in `krat-paq6` were tuned for speed while preserving a byte-identical bitstream (locked by a determinism checksum test and compared against a pre-tuning release binary).
 * **Legacy KGB2 AES:** KGB2 encrypted payloads use AES-256-ECB with a zero-padded 32-byte password key and a header checksum (`sum(bytes) mod 9223372036854780000`). Krat decrypts stored and PAQ6 payloads to a private temp file, verifies the checksum, maps mismatches to `WrongPassword`, and removes the temp file on every exit path.
-* `krat-paq6` implements the KGB codec. The stream is solid: files are concatenated, compressed with a binary arithmetic coder driven by logistic context mixing (order-0/1 direct tables, hashed order-2/3/4/6/8 tables, word and sparse models, a match model, two mixers and an SSE/APM stage). Metadata, per-file CRC-32 and header hash live in a versioned `KRATKGB\x02` header (new archives; `KRATKGB\x01` v1 archives remain readable with the original model profile). Memory budgets follow the classic PAQ6 `-m0`..`-m9` scale (1.5 MB up to about 1.6 GB), and the same codec runs in both directions.
+* `krat-paq6` implements the KGB codec. The stream is solid: files are concatenated, compressed with a binary arithmetic coder driven by logistic context mixing (order-0/1 direct tables, hashed order-2/3/4/6/8 tables, word and sparse models, a match model, two mixers and an SSE/APM stage). Metadata, per-file CRC-32 and header hash live in a versioned `KRATKGB\x03` block container (new archives; `KRATKGB\x01`/`\x02` archives remain readable with their original profiles). Memory budgets follow the classic PAQ6 `-m0`..`-m9` scale (1.5 MB up to about 1.6 GB), and the same codec runs in both directions.
 * With a password, the payload is encrypted in 1 MiB chunks with XChaCha20-Poly1305. Chunk nonces use a random 16-byte base plus a counter, and each chunk authenticates the header hash and a final-chunk flag so truncation or reordering fails. The key comes from Argon2id (19 MiB, 2 passes, 1 lane). Header metadata stays readable; CRCs are verified after decryption.
 
 ### `.kgb` details
 
 | Field | Value |
 | :--- | :--- |
-| Magic | `KRATKGB\x02` (8 bytes, current) / `KRATKGB\x01` (legacy v1, readable) |
+| Magic | `KRATKGB\x03` (8 bytes, current v3 blocks) / `KRATKGB\x02` (v2) / `KRATKGB\x01` (v1, readable) |
 | Flags | bit 0 = encrypted payload |
 | Mem level | `0..=9`, maps to `-m0`..`-m9` budgets |
 | Header | entry table (path, kind, size, CRC-32, mtime, optional symlink target), truncated SHA-256 header hash |
@@ -311,11 +327,13 @@ krat/
 
 Krat is honest about what does not work yet:
 
-* **Legacy KGB coverage is decode-only.** `KGB_arch -N` (KGB 1.x) and KGB2 PAQ6 or stored entries are listed, tested and extracted bit for bit, including KGB2 AES-256 encrypted stored/PAQ6 payloads when a password is supplied (checksum verified; wrong/missing password reports a clean error). KGB2 archives compressed with PAQ1 through PAQ5 or PAQ7 and KGB1 encrypted `.kge` files are detected and refused with a clear explanation. Krat writes new `.kgb` files in its documented v2 container (`KRATKGB\x02`) and still reads Krat v1 archives unchanged. Full PAQ1-5/7 compatibility remains a future milestone.
+* **Legacy KGB coverage is decode-only.** `KGB_arch -N` (KGB 1.x) and KGB2 PAQ6 or stored entries are listed, tested and extracted bit for bit, including KGB2 AES-256 encrypted stored/PAQ6 payloads when a password is supplied (checksum verified; wrong/missing password reports a clean error). KGB2 archives compressed with PAQ1 through PAQ5 or PAQ7 and KGB1 encrypted `.kge` files are detected and refused with a clear explanation (see [`docs/LEGACY_KGB_COMPATIBILITY.md`](./docs/LEGACY_KGB_COMPATIBILITY.md)). Krat writes new `.kgb` files in its documented v3 block container (`KRATKGB\x03`) and still reads Krat v1/v2 archives unchanged. Full PAQ1-5/7 compatibility remains a future milestone.
 * **RAR creation and advanced RAR decoding are not native.** Native RAR encoding is proprietary and not included. RAR creation is hidden from the GUI archive presets by design. The optional CLI backend (`krat c --format rar`) works only via an installed, licensed WinRAR/RAR command-line tool (`rar`/`KRAT_RAR_BIN`, `-ma5`, levels m0–m5, `-hp` passwords; passwords are passed to that tool and may appear in its process list). When `rarchive` refuses RAR 1.3/1.4, custom RarVM programs, PKWARE strong encryption or RAR 7 dictionaries over 4 GB, Krat falls back to the same external RAR CLI for listing (`rar lb`, names only, sizes shown as 0), test (`rar t`) and extraction (`rar x` into a private `0700` staging folder, then sanitized/conflict/bomb-guarded moves into the destination; `-p` passwords). Without that tool those archives are refused with the named member/reason. Add to archive on a RAR or legacy KGB archive fails with a read-only message.
 * **ZPAQ runs libzpaq's JIDAC engine in a helper process for progress and mid-run cancel.** The CLI/app re-invokes itself with `--krat-zpaq-helper`; the parent tracks extracted file sizes (or archive growth during creation) and kills the helper when Cancel is pressed. In-process library/embedded use falls back to one-pass execution without mid-run cancel. Creation uses up to 16 threads; extraction remains libzpaq's single-threaded decoder. Our creation path stores names relative to the shared source root and refuses a destination inside a source folder because libzpaq scans folders itself. Add/update on ZPAQ rewrites via extraction + recompression.
 * **ZPAQ compression speed is slow** by design (context mixing). The estimator labels it accordingly.
-* **The KGB codec is slower and generally weaker than tuned PAQ8/ZPAQ** implementations. It is a clean-room, dependency-light, memory-bounded implementation, not a byte-identical clone of PAQ6. Krat now writes a v2 codec profile (`KRATKGB\x02`, extra context models) for modestly better ratios while decoding old v1 archives unchanged; speed tuning is bit-exact. It remains an archival/compatibility tier rather than the fastest everyday choice.
+* **The KGB codec is slower and generally weaker than tuned PAQ8/ZPAQ** implementations. It is a clean-room, dependency-light, memory-bounded implementation, not a byte-identical clone of PAQ6. Krat writes the v3 block container (`KRATKGB\x03`) with parallel block compression, per-block CRC and optional Reed–Solomon parity recovery; v1/v2 archives remain readable. The v3 reader/writer currently holds the archive image in memory, so very large archives need RAM proportional to archive size. It remains an archival/compatibility tier rather than the fastest everyday choice.
+* **Legacy format readers are read-only and method-limited.** LHA/LZH, ARJ, ZOO, ARC/PAK and CAB extraction is delegated to `unarc-rs`; unsupported methods/encryption are refused with a clear error. Creating or updating these formats is not supported; extract and repack into ZIP/7z/KGB/ZPAQ instead.
+* **Archive editing rewrites the whole archive.** Delete/rename/convert extract to a private temp directory and rebuild atomically; this costs time proportional to archive size. RAR and legacy formats remain read-only.
 * **Quick Look preview** covers ZIP, non-solid/solid 7z and RAR, ZPAQ, and native/legacy KGB entries using bounded extraction/sinks. Very large solid archives or entries beyond the safety caps are refused with a clear error instead of decoding unbounded output; temp folders are cleaned up.
 * **Split archives are joined through a temporary file.** Opening `name.001` streams contiguous `.001`, `.002`, ... parts into a unique file in the system temp folder, uses it for list/test/extract/preview, and deletes it when the reader drops. It needs temporary disk space equal to the joined archive; splitting writes new parts and refuses to overwrite existing part names. Any numeric part can be opened; Krat resolves it to the sibling `.001` first part (if `.001` is missing you get a clear message). Missing or non-contiguous tail parts fail archive validation. Keep the archive extension in the part names for encrypted ZPAQ archives (default `archive.zpaq.001`), because libzpaq needs the `.zpaq` extension on the joined temporary file.
 * **ZIP add/update fast path preserves existing raw-compressed entries; encrypted or symlink-containing ZIPs fall back to an extract+rewrite update.** `7z`/KGB/ZPAQ updates also extract+rewrite atomically (temp archive + rename). This costs time proportional to archive size. Existing entries are kept only when the update succeeds.

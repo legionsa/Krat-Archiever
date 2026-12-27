@@ -2,6 +2,8 @@
 
 Candidates considered after RAR (already covered by the independent MIT `rarchive` decoder) and KGB. "Fit" scores are for a pure-Rust, in-process decoder compatible with Krat's MIT/Apache-2.0 license, `#![forbid(unsafe_code)]`, shared extraction guards and cross-platform GUI/CLI.
 
+**Status:** LHA/LZH, ARJ, ZOO, ARC/PAK and CAB are now read-only via `unarc-rs` 0.8.1 (MIT/Apache-2.0, `#![forbid(unsafe_code)]`), with Krat's shared sanitizer, bomb guard, conflict policies and preview. The remaining candidates below are deferred.
+
 | Format / tool | Era, status | Why it matters | License / source reality | Fit (1–10) | Effort | Recommendation |
 | :--- | :--- | :--- | :--- | :---: | :---: | :--- |
 | **LHA / LZH** (LHarc, LHA) | 1988–90s; original abandoned, community forks only | Huge in Japan, DOS, Amiga, retro BBS/console ROM archives; `-lh0-`..`-lh7-`, `-lzs-`, `-lz5-` methods | Format documented; decoders exist in libarchive/7-Zip; no clean pure-Rust crate bundled by default | 9 | Medium | **First target.** Add `Format::Lha`, magic check for `-lh?-` at offset 2, pure-Rust LZSS/Huffman + stored writer for fixtures; reject path traversal and Unix mode links by default |

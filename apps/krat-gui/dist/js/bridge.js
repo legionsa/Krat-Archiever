@@ -91,6 +91,18 @@ export async function updateArchive(request, jobId) {
   return invoke("update_archive_cmd", { request, jobId });
 }
 
+export async function deleteEntries(request, jobId) {
+  return invoke("delete_entries_cmd", { request, jobId });
+}
+
+export async function renameEntry(request, jobId) {
+  return invoke("rename_entry_cmd", { request, jobId });
+}
+
+export async function convertArchive(request, jobId) {
+  return invoke("convert_archive_cmd", { request, jobId });
+}
+
 export async function finderActionsStatus() {
   return invoke("finder_actions_status");
 }

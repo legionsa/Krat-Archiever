@@ -360,6 +360,16 @@ fn try_parse_kgb2(
 }
 
 pub fn parse_legacy_header(path: &Path) -> Result<LegacyHeader> {
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("kge"))
+        .unwrap_or(false)
+    {
+        return Err(KratError::UnsupportedFeature(
+            "legacy .kge archives are not supported (encrypted KGB1 variant)".into(),
+        ));
+    }
     let meta = fs::metadata(path)?;
     let archive_size = meta.len();
     let mut file = File::open(path)?;

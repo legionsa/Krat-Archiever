@@ -55,7 +55,14 @@ fn preview_entry_raw(
         Format::Zip => preview_zip(path, password, entry_name, max_bytes),
         Format::SevenZip => preview_7z(path, password, entry_name, max_bytes),
         Format::Rar => preview_rar(path, password, entry_name, max_bytes),
-        Format::Kgb | Format::Zpaq => preview_by_extraction(path, password, entry_name, max_bytes),
+        Format::Kgb
+        | Format::Zpaq
+        | Format::Lha
+        | Format::Arj
+        | Format::Zoo
+        | Format::Arc
+        | Format::Pak
+        | Format::Cab => preview_by_extraction(path, password, entry_name, max_bytes),
         #[allow(unreachable_patterns)]
         _ => Err(unsupported()),
     }

@@ -37,6 +37,9 @@ pub fn ram_for(format: Format, level: u8) -> (f64, f64) {
         }
         Format::Zpaq => (160.0, 144.0),
         Format::Rar => (16.0, 96.0),
+        Format::Lha | Format::Arj | Format::Zoo | Format::Arc | Format::Pak | Format::Cab => {
+            (8.0, 8.0)
+        }
     }
 }
 
@@ -46,7 +49,13 @@ fn preset_speed(format: Format) -> &'static str {
         Format::SevenZip => "Minutes per GB",
         Format::Zpaq => "Slow (context mixing)",
         Format::Kgb => "Very slow (PAQ6 lineage)",
-        Format::Rar => "Read only",
+        Format::Rar
+        | Format::Lha
+        | Format::Arj
+        | Format::Zoo
+        | Format::Arc
+        | Format::Pak
+        | Format::Cab => "Read only",
     }
 }
 

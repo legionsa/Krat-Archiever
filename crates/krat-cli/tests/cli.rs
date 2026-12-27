@@ -370,3 +370,91 @@ fn bench_builtin_corpus_verifies_roundtrips() {
         .collect();
     assert_eq!(formats, vec!["zip", "kgb"]);
 }
+
+#[test]
+fn delete_rename_convert_and_volume_create_cli() {
+    let tmp = temp_dir("edit");
+    let src = tmp.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("keep.txt"), b"keep\n").unwrap();
+    fs::write(src.join("other.txt"), b"other\n").unwrap();
+    let archive = tmp.join("a.zip");
+    run_json(&[
+        "--json",
+        "c",
+        src.to_str().unwrap(),
+        "-o",
+        archive.to_str().unwrap(),
+        "-m",
+        "1",
+    ]);
+
+    let report = run_json(&["--json", "d", archive.to_str().unwrap(), "src/keep.txt"]);
+    assert_eq!(report["format"].as_str().unwrap(), "zip");
+    let list = run_json(&["--json", "l", archive.to_str().unwrap()]);
+    let names: Vec<&str> = list["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["path"].as_str().unwrap())
+        .collect();
+    assert!(!names.contains(&"src/keep.txt"), "{names:?}");
+    assert!(names.contains(&"src/other.txt"), "{names:?}");
+
+    run_json(&[
+        "--json",
+        "rename",
+        archive.to_str().unwrap(),
+        "src/other.txt",
+        "src/renamed.txt",
+    ]);
+    let list = run_json(&["--json", "l", archive.to_str().unwrap()]);
+    let names: Vec<&str> = list["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["path"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"src/renamed.txt"), "{names:?}");
+
+    let converted = tmp.join("converted.kgb");
+    let report = run_json(&[
+        "--json",
+        "convert",
+        archive.to_str().unwrap(),
+        converted.to_str().unwrap(),
+        "-m",
+        "1",
+    ]);
+    assert_eq!(report["format"].as_str().unwrap(), "kgb");
+    let out = tmp.join("converted-out");
+    run_json(&[
+        "--json",
+        "x",
+        converted.to_str().unwrap(),
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(fs::read(out.join("src/renamed.txt")).unwrap(), b"other\n");
+
+    let vol_archive = tmp.join("vol.zip");
+    let parts = run_json(&[
+        "--json",
+        "c",
+        src.to_str().unwrap(),
+        "-o",
+        vol_archive.to_str().unwrap(),
+        "-m",
+        "0",
+        "--volume-size",
+        "64",
+    ]);
+    let parts = parts.as_array().unwrap();
+    assert!(parts.len() >= 2, "{parts:?}");
+    let first = parts[0]["path"].as_str().unwrap();
+    assert!(first.ends_with(".zip.001"), "{first}");
+    let vol_out = tmp.join("vol-out");
+    run_json(&["--json", "x", first, "-o", vol_out.to_str().unwrap()]);
+    assert_eq!(fs::read(vol_out.join("src/keep.txt")).unwrap(), b"keep\n");
+    let _ = fs::remove_dir_all(&tmp);
+}

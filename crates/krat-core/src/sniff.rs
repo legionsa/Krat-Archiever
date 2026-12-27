@@ -9,6 +9,7 @@ use crate::model::Format;
 
 const KRAT_KGB_MAGIC: &[u8] = b"KRATKGB\x01";
 const KRAT_KGB_MAGIC_V2: &[u8] = b"KRATKGB\x02";
+const KRAT_KGB_MAGIC_V3: &[u8] = b"KRATKGB\x03";
 const ZPAQ_JIDAC_TAG: [u8; 13] = [
     0x37, 0x6b, 0x53, 0x74, 0xa0, 0x31, 0x83, 0xd3, 0x8c, 0xb2, 0x28, 0xb0, 0xd3,
 ];
@@ -87,7 +88,34 @@ pub fn detect_magic(head: &[u8]) -> Result<Detection> {
     if head.starts_with(b"Rar!\x1a\x07\x00") {
         return Ok(Detection::new(Format::Rar, "RAR 1.5-4.x archive"));
     }
-    if head.starts_with(KRAT_KGB_MAGIC) || head.starts_with(KRAT_KGB_MAGIC_V2) {
+    if head.starts_with(b"MSCF") {
+        return Ok(Detection::new(Format::Cab, "Microsoft Cabinet archive"));
+    }
+    if head.len() >= 7 {
+        let method = &head[2..7];
+        if method.starts_with(b"-lh") || method.starts_with(b"-lz") {
+            return Ok(Detection::new(Format::Lha, "LHA/LZH archive"));
+        }
+    }
+    if head.len() >= 2 && head[0] == 0x60 && head[1] == 0xEA {
+        return Ok(Detection::new(Format::Arj, "ARJ archive"));
+    }
+    if head.starts_with(&[0xDC, 0xA7, 0xC4, 0xFD]) {
+        return Ok(Detection::new(Format::Zoo, "ZOO archive"));
+    }
+    if head.len() >= 2 && head[0] == 0x1A && (1..=11).contains(&head[1]) {
+        // ARC methods 1-9 plus PAK's Crushed(10)/Distilled(11).
+        return Ok(Detection::new(Format::Arc, "ARC/PAK archive"));
+    }
+    if head.starts_with(b"ZOO ") || head.starts_with(&[0xDC, 0xA7, 0xC4, 0xFD]) {
+        // ZOO 2.10 uses a "ZOO " text header; 0xDC A7 C4 FD is the directory
+        // signature carried inside it and is also used by older ZOO versions.
+        return Ok(Detection::new(Format::Zoo, "ZOO archive"));
+    }
+    if head.starts_with(KRAT_KGB_MAGIC)
+        || head.starts_with(KRAT_KGB_MAGIC_V2)
+        || head.starts_with(KRAT_KGB_MAGIC_V3)
+    {
         return Ok(Detection::kgb(KgbFlavor::Krat));
     }
     if head.starts_with(b"KGB_arch -") {
@@ -135,8 +163,30 @@ pub fn looks_like_zpaq_name(path: &Path) -> bool {
 pub fn sniff(path: &Path) -> Result<Detection> {
     let head = read_magic(path)?;
     match detect_magic(&head) {
-        Ok(detection) => Ok(detection),
+        Ok(detection) => {
+            // PAK shares the ARC container but uses a .pak extension. The magic
+            // alone cannot distinguish them, so the extension is a hint here.
+            if detection.format == Format::Arc
+                && path
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("pak"))
+            {
+                return Ok(Detection::new(
+                    Format::Pak,
+                    "PAK archive (ARC-compatible header, .pak extension)",
+                ));
+            }
+            Ok(detection)
+        }
         Err(KratError::UnsupportedFormat(msg)) => {
+            if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("kge"))
+            {
+                return Ok(Detection::kgb(KgbFlavor::LegacyV1));
+            }
             if looks_like_zpaq_name(path) {
                 return Ok(Detection::new(
                     Format::Zpaq,

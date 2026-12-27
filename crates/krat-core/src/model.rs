@@ -28,15 +28,27 @@ pub enum Format {
     Rar,
     Kgb,
     Zpaq,
+    Lha,
+    Arj,
+    Zoo,
+    Arc,
+    Pak,
+    Cab,
 }
 
 impl Format {
-    pub const ALL: [Format; 5] = [
+    pub const ALL: [Format; 11] = [
         Format::Zip,
         Format::SevenZip,
         Format::Rar,
         Format::Kgb,
         Format::Zpaq,
+        Format::Lha,
+        Format::Arj,
+        Format::Zoo,
+        Format::Arc,
+        Format::Pak,
+        Format::Cab,
     ];
 
     pub fn label(self) -> &'static str {
@@ -46,6 +58,12 @@ impl Format {
             Format::Rar => "RAR",
             Format::Kgb => "KGB",
             Format::Zpaq => "ZPAQ",
+            Format::Lha => "LHA/LZH",
+            Format::Arj => "ARJ",
+            Format::Zoo => "ZOO",
+            Format::Arc => "ARC",
+            Format::Pak => "PAK",
+            Format::Cab => "CAB",
         }
     }
 
@@ -56,11 +74,26 @@ impl Format {
             Format::Rar => "rar",
             Format::Kgb => "kgb",
             Format::Zpaq => "zpaq",
+            Format::Lha => "lha",
+            Format::Arj => "arj",
+            Format::Zoo => "zoo",
+            Format::Arc => "arc",
+            Format::Pak => "pak",
+            Format::Cab => "cab",
         }
     }
 
     pub fn can_create(self) -> bool {
-        !matches!(self, Format::Rar)
+        !matches!(
+            self,
+            Format::Rar
+                | Format::Lha
+                | Format::Arj
+                | Format::Zoo
+                | Format::Arc
+                | Format::Pak
+                | Format::Cab
+        )
     }
 
     pub fn from_extension(ext: &str) -> Option<Format> {
@@ -70,6 +103,12 @@ impl Format {
             "rar" => Some(Format::Rar),
             "kgb" => Some(Format::Kgb),
             "zpaq" => Some(Format::Zpaq),
+            "lha" | "lzh" => Some(Format::Lha),
+            "arj" => Some(Format::Arj),
+            "zoo" => Some(Format::Zoo),
+            "arc" => Some(Format::Arc),
+            "pak" => Some(Format::Pak),
+            "cab" => Some(Format::Cab),
             _ => None,
         }
     }
@@ -118,7 +157,13 @@ impl Preset {
             Format::Zip => Preset::Compatible,
             Format::SevenZip => Preset::Balanced,
             Format::Kgb => Preset::LegacyKgb,
+            // RAR keeps its historical Extreme preset. The other legacy read-only
+            // formats (LHA/LZH, ARJ, ZOO, ARC/PAK, CAB) map to Compatible, the
+            // non-destructive default, because Krat never creates or updates them.
             Format::Zpaq | Format::Rar => Preset::Extreme,
+            Format::Lha | Format::Arj | Format::Zoo | Format::Arc | Format::Pak | Format::Cab => {
+                Preset::Compatible
+            }
         }
     }
 

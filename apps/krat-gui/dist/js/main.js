@@ -628,6 +628,9 @@ const ACTIONS = {
     updater.openUpdates();
   },
   "tool-add": openCreateFromSelection,
+  "archive-delete": () => archive.deleteSelectedEntries(),
+  "archive-rename": () => archive.renameSelectedEntry(),
+  "archive-convert": () => archive.convertCurrentArchive(),
   "open-recent": async (el) => {
     if (drawerBusy()) return;
     const path = el.dataset.path;
