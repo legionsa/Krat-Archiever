@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "krat-cli"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "clap",
  "krat-core",
@@ -2137,7 +2137,7 @@ dependencies = [
 
 [[package]]
 name = "krat-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "serde",
  "thiserror 2.0.24",
@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "krat-formats"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "crc32fast",
  "krat-core",
@@ -2162,7 +2162,7 @@ dependencies = [
 
 [[package]]
 name = "krat-gui"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "krat-core",
@@ -2181,7 +2181,7 @@ dependencies = [
 
 [[package]]
 name = "krat-installer"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "krat-core",
@@ -2196,7 +2196,7 @@ dependencies = [
 
 [[package]]
 name = "krat-paq6"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "argon2",
  "chacha20poly1305",

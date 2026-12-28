@@ -83,11 +83,11 @@ Run as a normal user (installs to `~/.local/share`, no root required).
 
 ## Homebrew cask
 
-`packaging/homebrew/krat.rb` references the universal DMG. For v0.4.1 it pins the checksum of the published v0.4.1 release
-`Krat_0.4.1_universal.dmg`:
+`packaging/homebrew/krat.rb` references the universal DMG. For v0.4.2 it pins the checksum of the published v0.4.2 release
+`Krat_0.4.2_universal.dmg`:
 
 ```
-sha256 "9dff61d70f6001c0a002ff544af95c63498c74595b72a08f7a71a21d7a734960"
+sha256 "7041cdaed4e80f1b11108c8da0b420ba3deafedc56b12b00e1bf1edcfeecd6d3"
 ```
 
 The maintainer must update this sha256 after each new universal build. The cask

@@ -1,6 +1,6 @@
 cask "krat" do
-  version "0.4.1"
-  sha256 "9dff61d70f6001c0a002ff544af95c63498c74595b72a08f7a71a21d7a734960"
+  version "0.4.2"
+  sha256 "7041cdaed4e80f1b11108c8da0b420ba3deafedc56b12b00e1bf1edcfeecd6d3"
 
   url "https://github.com/legionsa/Krat-Archiever/releases/download/v#{version}/Krat_#{version}_universal.dmg",
       verified: "github.com/legionsa/Krat-Archiever/"
