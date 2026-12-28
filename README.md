@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/formats-.zip%7C.7z%7C.rar%7C.kgb%7C.zpaq-lightgrey"/>
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green"/>
   <img src="https://img.shields.io/badge/platforms-macOS%7CWindows%7CLinux-lightgrey"/>
-  <img src="https://img.shields.io/badge/status-v0.3.0-brightgreen"/>
+  <img src="https://img.shields.io/badge/status-v0.4.0-brightgreen"/>
 </p>
 
 <div align="center">
@@ -40,7 +40,7 @@ A memory-safe Rust successor to **KGB Archiver**, with a Tauri 2 desktop app and
 
 Krat reads and writes everyday archives and extreme-compression tiers in one place. Before a slow job starts, it measures entropy, estimates duplicate content, predicts the output size and shows the peak RAM you need to compress **and** to extract later. Extraction is guarded against path traversal, symlink escapes and decompression bombs.
 
-> **Status:** v0.3.0 (latest stable release). The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder/preview, signed Installer Builder, updater, split volumes, benchmark, fuzz harness and desktop GUI all build and run. The `main` branch also contains unreleased 0.4.0 work: the KGB v3 block container (`KRATKGB\x03`), read-only legacy readers (LHA/LZH, ARJ, ZOO, ARC/PAK, CAB), archive delete/rename/convert and multi-volume creation, plus RAR hidden from GUI archive creation. See [Current limits](#current-limits) for remaining gaps, [What's new since v0.3.0](#whats-new-since-v030-unreleased) and [What's new in v0.3.0](#whats-new-in-v030).
+> **Status:** v0.4.0 (latest stable release). The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder/preview, signed Installer Builder, updater, split volumes, benchmark, fuzz harness and desktop GUI all build and run. v0.4.0 adds the KGB v3 block container (`KRATKGB\x03`), read-only legacy readers (LHA/LZH, ARJ, ZOO, ARC/PAK, CAB), archive delete/rename/convert and multi-volume creation, Hugeicons-based GUI icons, and hides RAR from GUI archive creation. See [Current limits](#current-limits) for remaining gaps and [What's new in v0.4.0](#whats-new-in-v040).
 
 ![Krat desktop window, preview build with sample data](./docs/screenshot-shell.png)
 
@@ -50,14 +50,14 @@ Krat reads and writes everyday archives and extreme-compression tiers in one pla
 
 | Platform | Package | Link |
 | :--- | :--- | :--- |
-| **macOS** (Apple Silicon + Intel) | Universal DMG | [Krat_0.3.0_universal.dmg](https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_universal.dmg) |
-| **Windows** (x64) | NSIS installer | [Krat_0.3.0_x64-setup.exe](https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_x64-setup.exe) |
-| **Linux** (x86_64) | AppImage | [Krat_0.3.0_amd64.AppImage](https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_amd64.AppImage) |
-| **Linux** (Debian/Ubuntu) | `.deb` package | [Krat_0.3.0_amd64.deb](https://github.com/legionsa/Krat-Archiever/releases/download/v0.3.0/Krat_0.3.0_amd64.deb) |
+| **macOS** (Apple Silicon + Intel) | Universal DMG | [Krat_0.4.0_universal.dmg](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_universal.dmg) |
+| **Windows** (x64) | NSIS installer | [Krat_0.4.0_x64-setup.exe](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_x64-setup.exe) |
+| **Linux** (x86_64) | AppImage | [Krat_0.4.0_amd64.AppImage](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_amd64.AppImage) |
+| **Linux** (Debian/Ubuntu) | `.deb` package | [Krat_0.4.0_amd64.deb](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_amd64.deb) |
 
-Latest release: [v0.3.0](https://github.com/legionsa/Krat-Archiever/releases/tag/v0.3.0) · [all releases](https://github.com/legionsa/Krat-Archiever/releases). Release assets and `update.json` are served from the public repository. Builds are notarized for macOS when repository signing secrets are configured; otherwise the macOS DMG is unsigned and Gatekeeper requires right-click → Open.
+Latest release: [v0.4.0](https://github.com/legionsa/Krat-Archiever/releases/tag/v0.4.0) · [all releases](https://github.com/legionsa/Krat-Archiever/releases). Release assets and `update.json` are served from the public repository. Builds are notarized for macOS when repository signing secrets are configured; otherwise the macOS DMG is unsigned and Gatekeeper requires right-click → Open.
 
-## What's new since v0.3.0 (unreleased)
+## What's new in v0.4.0
 
 * **KGB v3 block container (`KRATKGB\x03`):** new KGB archives are split into independent blocks (default 1 MiB), compressed in parallel with rayon, and carry per-block CRC-32 plus a block index. Optional Reed–Solomon parity blocks (0–4 per 255-block stripe) recover corrupted blocks; optional per-block XChaCha20-Poly1305 encryption uses Argon2id. Existing `KRATKGB\x01`/`\x02` archives remain readable. See [`docs/KGB_V3_FORMAT.md`](./docs/KGB_V3_FORMAT.md).
 * **Legacy format readers (read-only):** LHA/LZH, ARJ, ZOO, ARC, PAK and CAB archives can be listed, tested, previewed and extracted through `unarc-rs` with Krat's path sanitizer, bomb guard, conflict policies and staging. Creation/update of these formats is refused; see [`docs/LEGACY_FORMATS_ROADMAP.md`](./docs/LEGACY_FORMATS_ROADMAP.md).
@@ -65,6 +65,7 @@ Latest release: [v0.3.0](https://github.com/legionsa/Krat-Archiever/releases/tag
 * **RAR creation hidden from the GUI archive options:** RAR is no longer offered in the Add drawer; extraction stays fully available (independent `rarchive` plus external `rar` fallback for legacy/advanced RAR features). An optional external RAR CLI backend remains available through the CLI (`krat c --format rar`) when a licensed `rar` is installed; it is not bundled due to RARLAB licensing.
 * **KGB v2 codec profile:** Krat's v2/v3 codec profile adds order-5/order-7 context models for levels 1–9 (with matching memory-budget accounting); v1 archives remain decodable with the original profile.
 * **Legacy KGB status:** `.kge` archives are detected and refused with a clear message; KGB2 PAQ1–PAQ5/PAQ7 remain refused (PAQ6/stored and KGB2 AES stored/PAQ6 are supported). See [`docs/LEGACY_KGB_COMPATIBILITY.md`](./docs/LEGACY_KGB_COMPATIBILITY.md).
+* **Hugeicons UI:** toolbar, path bar, row icons and close controls now use Hugeicons Free (MIT) SVGs, with attribution in `apps/krat-gui/dist/js/hugeicons.js`.
 
 ## What's new in v0.3.0
 
