@@ -62,6 +62,7 @@ Latest release: [v0.4.1](https://github.com/legionsa/Krat-Archiever/releases/tag
 * **Update manifest fallback:** Help → Check for Updates now tries the canonical `raw.githubusercontent.com` manifest, then jsDelivr, then the GitHub Contents API (raw media type) when a network blocks or times out on the first host. Connect timeout is 4 s and each endpoint is bounded to 10 s, so a blocked raw.githubusercontent.com no longer leaves the updater stuck on `timeout: connect`. Built-in fallback URLs still require official GitHub release asset URLs.
 * **RAR external-CLI card removed:** the RAR creation preset metadata and password hint were removed from the GUI; RAR remains read-only extraction through `rarchive` (with external `rar` fallback for advanced RAR features). The CLI external RAR creation backend is unchanged.
 * **Version bump:** 0.4.1 across Cargo, Tauri, GUI, fuzz, package manifests, README, Homebrew cask, and `update.json`.
+* **Updating from 0.3.0:** the 0.3.0 binary only knows `raw.githubusercontent.com`; if that host is blocked on your network, download the v0.4.1 asset for your platform manually from the Download table above. 0.4.1 and later use the fallback chain automatically.
 
 ## What's new in v0.4.0
 
