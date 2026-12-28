@@ -506,8 +506,8 @@ function mockUpdateAsset(version) {
 function mockCheckForUpdates() {
   const params = new URLSearchParams(window.location.search);
   const simulate = params.get("update") === "1" || params.get("update") === "true";
-  const currentVersion = "0.4.0";
-  const latestVersion = simulate ? "0.4.0" : currentVersion;
+  const currentVersion = "0.4.1";
+  const latestVersion = simulate ? "0.4.1" : currentVersion;
   return {
     currentVersion,
     latestVersion,
@@ -1173,7 +1173,7 @@ async function mockInstallerInstall(jobId, path, destination, acceptTerms) {
 export async function mockInvoke(cmd, args = {}) {
   if (cmd === "get_capabilities") {
     const platform = new URLSearchParams(window.location.search).get("platform") || "web-preview";
-    return { version: "0.4.0", zpaq: true, rarCreator: true, platform, arch: "demo", homeDir: "/Users/you" };
+    return { version: "0.4.1", zpaq: true, rarCreator: true, platform, arch: "demo", homeDir: "/Users/you" };
   }
   if (cmd === "read_directory") return mockReadDirectory(args.path);
   if (cmd === "pick_files") {

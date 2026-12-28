@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/formats-.zip%7C.7z%7C.rar%7C.kgb%7C.zpaq-lightgrey"/>
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green"/>
   <img src="https://img.shields.io/badge/platforms-macOS%7CWindows%7CLinux-lightgrey"/>
-  <img src="https://img.shields.io/badge/status-v0.4.0-brightgreen"/>
+  <img src="https://img.shields.io/badge/status-v0.4.1-brightgreen"/>
 </p>
 
 <div align="center">
@@ -40,7 +40,7 @@ A memory-safe Rust successor to **KGB Archiver**, with a Tauri 2 desktop app and
 
 Krat reads and writes everyday archives and extreme-compression tiers in one place. Before a slow job starts, it measures entropy, estimates duplicate content, predicts the output size and shows the peak RAM you need to compress **and** to extract later. Extraction is guarded against path traversal, symlink escapes and decompression bombs.
 
-> **Status:** v0.4.0 (latest stable release). The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder/preview, signed Installer Builder, updater, split volumes, benchmark, fuzz harness and desktop GUI all build and run. v0.4.0 adds the KGB v3 block container (`KRATKGB\x03`), read-only legacy readers (LHA/LZH, ARJ, ZOO, ARC/PAK, CAB), archive delete/rename/convert and multi-volume creation, Hugeicons-based GUI icons, and hides RAR from GUI archive creation. See [Current limits](#current-limits) for remaining gaps and [What's new in v0.4.0](#whats-new-in-v040).
+> **Status:** v0.4.1 (latest stable release). The CLI, core crates, clean-room KGB codec, legacy KGB compatibility reader (plus KGB2 AES), independent RAR decoder/preview, signed Installer Builder, updater, split volumes, benchmark, fuzz harness and desktop GUI all build and run. v0.4.1 fixes update-manifest fetching with CDN/GitHub API fallbacks and removes the RAR external-CLI card from GUI preset metadata. It includes all v0.4.0 features: KGB v3 block container (`KRATKGB\x03`), read-only legacy readers (LHA/LZH, ARJ, ZOO, ARC/PAK, CAB), archive delete/rename/convert and multi-volume creation, and Hugeicons-based GUI icons. See [Current limits](#current-limits) for remaining gaps, [What's new in v0.4.1](#whats-new-in-v041) and [What's new in v0.4.0](#whats-new-in-v040).
 
 ![Krat desktop window, preview build with sample data](./docs/screenshot-shell.png)
 
@@ -50,12 +50,18 @@ Krat reads and writes everyday archives and extreme-compression tiers in one pla
 
 | Platform | Package | Link |
 | :--- | :--- | :--- |
-| **macOS** (Apple Silicon + Intel) | Universal DMG | [Krat_0.4.0_universal.dmg](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_universal.dmg) |
-| **Windows** (x64) | NSIS installer | [Krat_0.4.0_x64-setup.exe](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_x64-setup.exe) |
-| **Linux** (x86_64) | AppImage | [Krat_0.4.0_amd64.AppImage](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_amd64.AppImage) |
-| **Linux** (Debian/Ubuntu) | `.deb` package | [Krat_0.4.0_amd64.deb](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_amd64.deb) |
+| **macOS** (Apple Silicon + Intel) | Universal DMG | [Krat_0.4.1_universal.dmg](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.1/Krat_0.4.1_universal.dmg) |
+| **Windows** (x64) | NSIS installer | [Krat_0.4.1_x64-setup.exe](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.1/Krat_0.4.1_x64-setup.exe) |
+| **Linux** (x86_64) | AppImage | [Krat_0.4.1_amd64.AppImage](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.1/Krat_0.4.1_amd64.AppImage) |
+| **Linux** (Debian/Ubuntu) | `.deb` package | [Krat_0.4.1_amd64.deb](https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.1/Krat_0.4.1_amd64.deb) |
 
-Latest release: [v0.4.0](https://github.com/legionsa/Krat-Archiever/releases/tag/v0.4.0) · [all releases](https://github.com/legionsa/Krat-Archiever/releases). Release assets and `update.json` are served from the public repository. Builds are notarized for macOS when repository signing secrets are configured; otherwise the macOS DMG is unsigned and Gatekeeper requires right-click → Open.
+Latest release: [v0.4.1](https://github.com/legionsa/Krat-Archiever/releases/tag/v0.4.1) · [all releases](https://github.com/legionsa/Krat-Archiever/releases). Release assets and `update.json` are served from the public repository. Builds are notarized for macOS when repository signing secrets are configured; otherwise the macOS DMG is unsigned and Gatekeeper requires right-click → Open.
+
+## What's new in v0.4.1
+
+* **Update manifest fallback:** Help → Check for Updates now tries the canonical `raw.githubusercontent.com` manifest, then jsDelivr, then the GitHub Contents API (raw media type) when a network blocks or times out on the first host. Connect timeout is 4 s and each endpoint is bounded to 10 s, so a blocked raw.githubusercontent.com no longer leaves the updater stuck on `timeout: connect`. Built-in fallback URLs still require official GitHub release asset URLs.
+* **RAR external-CLI card removed:** the RAR creation preset metadata and password hint were removed from the GUI; RAR remains read-only extraction through `rarchive` (with external `rar` fallback for advanced RAR features). The CLI external RAR creation backend is unchanged.
+* **Version bump:** 0.4.1 across Cargo, Tauri, GUI, fuzz, package manifests, README, Homebrew cask, and `update.json`.
 
 ## What's new in v0.4.0
 

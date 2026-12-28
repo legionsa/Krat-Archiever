@@ -39,15 +39,6 @@ export const PRESETS = {
     tagline: "KGB · PAQ6 lineage · symmetric RAM cost",
     speed: "Very slow (PAQ6 lineage)",
   },
-  rar: {
-    id: "rar",
-    label: "RAR · external WinRAR CLI",
-    format: "rar",
-    ext: "rar",
-    defaultLevel: 3,
-    tagline: "RAR · uses installed WinRAR/RAR CLI · RAR5 -hp encryption",
-    speed: "Depends on external RAR tool",
-  },
 };
 
 export const PRESET_ORDER = ["compatible", "balanced", "extreme", "legacy-kgb"];
@@ -57,7 +48,6 @@ export const FORMAT_PRESET = {
   "7z": "balanced",
   kgb: "legacy-kgb",
   zpaq: "extreme",
-  rar: "rar",
 };
 export const ARCHIVE_EXTENSIONS = ["zip", "7z", "rar", "kgb", "zpaq"];
 export const CONFLICT_POLICIES = [
@@ -96,11 +86,10 @@ export const CRYPTO_HINTS = {
   "7z": "Password: AES-256 encrypts file data and the archive headers.",
   kgb: "Password: XChaCha20-Poly1305 payload keyed by Argon2id (19 MiB, 2 passes). Header metadata stays readable, and CRCs are checked after decryption.",
   zpaq: "Password: libzpaq native -key encryption. Archive headers are encrypted too.",
-  rar: "Password: RAR5 header encryption (-hp) through the external rar tool. The password is passed to that tool; use a strong unique password.",
 };
 
 export const state = {
-  caps: { version: "0.4.0", zpaq: false, rarCreator: false, platform: "", arch: "", homeDir: "" },
+  caps: { version: "0.4.1", zpaq: false, rarCreator: false, platform: "", arch: "", homeDir: "" },
   prefs: { ...DEFAULT_PREFERENCES },
   recentArchives: [],
   lastFolder: null,

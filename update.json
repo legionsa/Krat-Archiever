@@ -1,32 +1,14 @@
 {
   "schema": 1,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publishedAt": "2026-12-28",
-  "notes": "Krat v0.4.0\n• KGB v3 block container (KRATKGB\\x03): parallel blocks, per-block CRC-32, optional Reed-Solomon parity recovery, optional per-block XChaCha20-Poly1305 encryption; v1/v2 archives remain readable\n• Read-only legacy readers: LHA/LZH, ARJ, ZOO, ARC/PAK, CAB via unarc-rs with shared security guards\n• Archive editing: delete/rename/convert and direct multi-volume creation (CLI + GUI)\n• Hugeicons Free (MIT) icon set across the GUI\n• RAR creation hidden from GUI archive options; legacy KGB .kge detected and refused; PAQ1-5/7 remain refused",
+  "notes": "Krat v0.4.1\n• Update manifest fetch now falls back from raw.githubusercontent.com to jsDelivr and the GitHub Contents API (raw media type) with 4 s connect / 10 s per-endpoint timeouts\n• RAR external-CLI creation card and password hint removed from GUI preset metadata; RAR remains read-only extraction\n• Includes v0.4.0: KGB v3 block container, legacy readers, archive editing/conversion, Hugeicons UI",
   "assets": {
     "macos": {
-      "name": "Krat_0.4.0_universal.dmg",
-      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_universal.dmg",
-      "sha256": "f352bd060bfab02615459c6854aaf25d06a865cf42b12ee855c151da356fb057",
-      "size": 13941248
-    },
-    "windows": {
-      "name": "Krat_0.4.0_x64-setup.exe",
-      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_x64-setup.exe",
-      "sha256": "822e1e6e28297549eff735293054fc8925c0575f8c37d25ac9e158ba07188e55",
-      "size": 7058128
-    },
-    "linux-appimage": {
-      "name": "Krat_0.4.0_amd64.AppImage",
-      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_amd64.AppImage",
-      "sha256": "b752e1fddae171e39ffcb202b55995db93d3c3828d0c525e6f3ac36e59a24785",
-      "size": 90696184
-    },
-    "linux-deb": {
-      "name": "Krat_0.4.0_amd64.deb",
-      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.0/Krat_0.4.0_amd64.deb",
-      "sha256": "fac80537cf6b68108c0b049255c12b4592acdcbd2700114175c18df3bb22439e",
-      "size": 7788058
+      "name": "Krat_0.4.1_universal.dmg",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.1/Krat_0.4.1_universal.dmg",
+      "sha256": "17b33ed3b1f391577d037733f09b2a2d3d2b4fb8893a96c2d958595c4f64a7f4",
+      "size": 13937664
     }
   }
 }

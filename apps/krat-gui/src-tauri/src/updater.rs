@@ -15,6 +15,10 @@ use crate::{open_command_for, progress_sink, AppState};
 
 pub(crate) const DEFAULT_MANIFEST_URL: &str =
     "https://raw.githubusercontent.com/legionsa/Krat-Archiever/main/update.json";
+const FALLBACK_MANIFEST_URLS: &[&str] = &[
+    "https://cdn.jsdelivr.net/gh/legionsa/Krat-Archiever@main/update.json",
+    "https://api.github.com/repos/legionsa/Krat-Archiever/contents/update.json",
+];
 const OFFICIAL_RELEASE_PREFIX: &str =
     "https://github.com/legionsa/Krat-Archiever/releases/download/";
 const UPDATE_MANIFEST_ENV: &str = "KRAT_UPDATE_MANIFEST_URL";
@@ -114,6 +118,10 @@ fn validate_manifest_url(url: &str) -> Result<(), String> {
     )
 }
 
+fn is_builtin_manifest_url(url: &str) -> bool {
+    url == DEFAULT_MANIFEST_URL || FALLBACK_MANIFEST_URLS.contains(&url)
+}
+
 fn validate_asset_url(url: &str, manifest_url: &str) -> Result<(), String> {
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) || url.len() > 2048 {
         return Err("update asset URL is malformed".into());
@@ -121,7 +129,8 @@ fn validate_asset_url(url: &str, manifest_url: &str) -> Result<(), String> {
     if url.starts_with(OFFICIAL_RELEASE_PREFIX) {
         return Ok(());
     }
-    if manifest_url != DEFAULT_MANIFEST_URL && (url.starts_with("https://") || is_local_http(url)) {
+    if !is_builtin_manifest_url(manifest_url) && (url.starts_with("https://") || is_local_http(url))
+    {
         return Ok(());
     }
     Err("update asset URL must point to the official GitHub release downloads".into())
@@ -331,15 +340,10 @@ fn select_asset(
     Ok(None)
 }
 
-fn fetch_manifest(manifest_url: &str) -> Result<(RawManifest, String), String> {
-    validate_manifest_url(manifest_url)?;
-    let config = Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(15)))
-        .timeout_connect(Some(Duration::from_secs(8)))
-        .build();
-    let agent = Agent::new_with_config(config);
+fn fetch_manifest_once(agent: &Agent, url: &str) -> Result<RawManifest, String> {
     let mut response = agent
-        .get(manifest_url)
+        .get(url)
+        .header("Accept", "application/vnd.github.raw+json")
         .call()
         .map_err(|err| match err {
             ureq::Error::StatusCode(404) => format!(
@@ -366,8 +370,34 @@ fn fetch_manifest(manifest_url: &str) -> Result<(RawManifest, String), String> {
         .limit(MAX_MANIFEST_BYTES)
         .read_to_vec()
         .map_err(|err| format!("could not read update manifest: {err}"))?;
-    let manifest = parse_manifest(&bytes)?;
-    Ok((manifest, manifest_url.to_string()))
+    parse_manifest(&bytes)
+}
+
+fn fetch_manifest(manifest_url: &str) -> Result<(RawManifest, String), String> {
+    validate_manifest_url(manifest_url)?;
+    let config = Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(10)))
+        .timeout_connect(Some(Duration::from_secs(4)))
+        .build();
+    let agent = Agent::new_with_config(config);
+    let candidates: Vec<&str> = if manifest_url == DEFAULT_MANIFEST_URL {
+        std::iter::once(DEFAULT_MANIFEST_URL)
+            .chain(FALLBACK_MANIFEST_URLS.iter().copied())
+            .collect()
+    } else {
+        vec![manifest_url]
+    };
+    let mut errors: Vec<String> = Vec::new();
+    for candidate in candidates {
+        match fetch_manifest_once(&agent, candidate) {
+            Ok(manifest) => return Ok((manifest, candidate.to_string())),
+            Err(err) => errors.push(format!("{candidate}: {err}")),
+        }
+    }
+    Err(format!(
+        "could not fetch update manifest from any endpoint: {}",
+        errors.join("; ")
+    ))
 }
 
 fn check_for_updates_with(
@@ -863,6 +893,21 @@ mod tests {
         )
         .is_err());
         assert!(select_asset(&manifest, "macos", "http://127.0.0.1:9/update.json").is_ok());
+    }
+
+    #[test]
+    fn fallback_manifest_urls_keep_asset_validation_strict() {
+        for url in FALLBACK_MANIFEST_URLS {
+            assert!(is_builtin_manifest_url(url));
+            assert!(validate_asset_url(
+                "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.1/Krat_0.4.1_universal.dmg",
+                url
+            )
+            .is_ok());
+            assert!(validate_asset_url("https://evil.example/Krat.dmg", url).is_err());
+        }
+        assert!(is_builtin_manifest_url(DEFAULT_MANIFEST_URL));
+        assert!(!is_builtin_manifest_url("https://example.com/update.json"));
     }
 
     #[test]
