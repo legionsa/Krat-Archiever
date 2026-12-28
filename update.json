@@ -7,8 +7,26 @@
     "macos": {
       "name": "Krat_0.4.2_universal.dmg",
       "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.2/Krat_0.4.2_universal.dmg",
-      "sha256": "7041cdaed4e80f1b11108c8da0b420ba3deafedc56b12b00e1bf1edcfeecd6d3",
-      "size": 13938176
+      "sha256": "5d40c3db7d5b588c1905dbcbd506cafd773de2670e4b98199abe1a3059e8a33b",
+      "size": 13945856
+    },
+    "windows": {
+      "name": "Krat_0.4.2_x64-setup.exe",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.2/Krat_0.4.2_x64-setup.exe",
+      "sha256": "b774b05bf64b9a84c8b82b7eb7587580d5d6c605fd1c546f47d7d9086e150135",
+      "size": 7057056
+    },
+    "linux-appimage": {
+      "name": "Krat_0.4.2_amd64.AppImage",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.2/Krat_0.4.2_amd64.AppImage",
+      "sha256": "ea2253a176f324bf95ddc776867558dffb358029fad73bf6c27d519ef657bf9c",
+      "size": 90700280
+    },
+    "linux-deb": {
+      "name": "Krat_0.4.2_amd64.deb",
+      "url": "https://github.com/legionsa/Krat-Archiever/releases/download/v0.4.2/Krat_0.4.2_amd64.deb",
+      "sha256": "51ed2ebe2ef78b8c2aee249c827f906831b9433b16a7ce3d155f3258da789f95",
+      "size": 7790620
     }
   }
 }
